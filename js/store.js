@@ -33,6 +33,7 @@
       else { this.db = await this.loadSeed(); }
       this.db.settings = Object.assign({}, DEFAULT_SETTINGS, this.db.settings || {});
       this.db.settings.thresholds = Object.assign({}, E.DEFAULT_THRESHOLDS, this.db.settings.thresholds || {});
+      if (!this.db.bet_readings) this.db.bet_readings = sampleReadings();
       this.db.__rev = (this.db.__rev || 0) + 1;
       if (!saved) await this.save();
     },
@@ -40,8 +41,8 @@
       const r = await fetch('data/seed.json', { cache: 'no-cache' });
       if (!r.ok) throw new Error('Could not load data/seed.json');
       const db = await r.json();
-      db.tasks = sampleTasks();
-      db.log = [{ ts: nowIso(), actor: 'system', action: 'load', detail: 'Loaded the original CampusFest 2025 attendee data. 26 duplicate import rows are counted once. Added 6 sample tasks, tagged "sample".' }];
+      db.tasks = sampleTasks(); db.bet_readings = sampleReadings();
+      db.log = [{ ts: nowIso(), actor: 'system', action: 'load', detail: 'Loaded the original CampusFest 2025 attendee data. 26 duplicate import rows are counted once. Added 6 sample tasks and 3 sample bet readings, all tagged "sample".' }];
       return db;
     },
     async save() {
@@ -73,6 +74,16 @@
         { actor, action: 'task.update', detail: `${id}: ${Object.entries(patch).map(([k, v]) => `${k} ${before ? before[k] : '?'} → ${v}`).join(', ')}` });
     },
     deleteTask(id) { this.mutate((db) => { db.tasks = db.tasks.filter((t) => t.task_id !== id); }, { action: 'task.delete', detail: id }); },
+
+    // ---- bet gate readings (Pune plan) ----
+    setBetReading(id, value, note, actor = 'user') {
+      const v = value === '' || value === null || value === undefined ? null : Number(value);
+      if (v !== null && !isFinite(v)) throw new Error('A reading must be a number');
+      let before = null; const P = window.GCPlan; const g = P && P.GATES.find((x) => x.id === id);
+      const call = g ? P.gateCall(g, v).call : '';
+      this.mutate((db) => { db.bet_readings = db.bet_readings || {}; before = db.bet_readings[id] ? db.bet_readings[id].value : null; if (v === null) delete db.bet_readings[id]; else db.bet_readings[id] = { value: v, date: nowIso().slice(0, 10), note: note || null, sample: false }; },
+        { actor, action: 'bet.reading', detail: `${id}${g ? ' ' + g.bet : ''}: ${before ?? '—'} → ${v ?? '—'}${call ? ' (' + call.toLowerCase() + ')' : ''}` });
+    },
 
     // ---- campaigns ----
     updateCampaign(id, patch, actor = 'user') {
@@ -137,7 +148,7 @@
     async resetToOriginal(keepTasks) {
       const tasks = this.db.tasks; const settings = this.db.settings; const log = this.db.log;
       const db = await this.loadSeed();
-      if (keepTasks) db.tasks = tasks;
+      if (keepTasks) { db.tasks = tasks; db.bet_readings = this.db.bet_readings || db.bet_readings; }
       db.settings = Object.assign({}, settings, { asOf: null });
       db.log = [{ ts: nowIso(), actor: 'user', action: 'data.reset', detail: 'Restored original dataset' + (keepTasks ? ' (tasks kept)' : '') }].concat(log);
       db.__rev = (this.db.__rev || 0) + 1;
@@ -163,6 +174,10 @@
   }
   function nowIso() { return new Date().toISOString(); }
   function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+  function sampleReadings() {
+    const note = 'Sample reading, simulated to show the rule. Replace it with the real pilot number.';
+    return { B1: { value: 17, date: null, note, sample: true }, B2: { value: 0.17, date: null, note, sample: true }, B4: { value: 1.9, date: null, note, sample: true } };
+  }
   function sampleTasks() {
     const t = (id, title, owner_name, campaign_id, due_date, status, priority, description) => ({ task_id: id, title, owner_name, campaign_id, due_date, status, priority, description, source: 'sample', created_at: '2025-03-15T09:00:00Z', updated_at: '2025-03-15T09:00:00Z' });
     return [

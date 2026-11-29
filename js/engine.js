@@ -264,7 +264,7 @@
       const f = funnel(db, { asOf, from: opt.from, campaign: c.campaign_id });
       return {
         campaign_id: c.campaign_id, campaign_name: c.campaign_name, channel: c.channel, owner: c.owner_name, status: c.status || 'active', planned_budget_inr: c.planned_budget_inr ?? null,
-        spend_inr: f.spend_inr, impressions: f.anonymous_platform_counts.impressions, clicks: f.anonymous_platform_counts.clicks, landing_page_sessions: f.anonymous_platform_counts.landing_page_sessions, registration_starts_anonymous: f.anonymous_platform_counts.registration_starts_anonymous,
+        spend_inr: f.spend_inr, impressions: f.anonymous_platform_counts.impressions, reported_reach: f.anonymous_platform_counts.reported_reach_summed_not_unique, clicks: f.anonymous_platform_counts.clicks, landing_page_sessions: f.anonymous_platform_counts.landing_page_sessions, registration_starts_anonymous: f.anonymous_platform_counts.registration_starts_anonymous,
         identified_leads: f.identified_external_people, registered: f.registered_external_people, confirmed: f.latest_registration_status.confirmed, cancelled: f.latest_registration_status.cancelled, waitlisted: f.latest_registration_status.waitlisted, interested: f.latest_registration_status.interested,
         verified_visitors: f.verified_visitors_with_registration, opted_out: f.opted_out_people,
         lead_to_registration: f.rates.lead_to_registration, show_up_rate: f.rates.show_up_rate_registered, cancel_share: f.rates.registration_cancelled_share, ctr: f.rates.click_through,
@@ -328,14 +328,21 @@
         const ratio = v !== null && blended[k] ? v / blended[k] : null; row[k + '_vs_blended'] = r2(ratio, 2);
         if (ratio !== null && ratio < th.weak_stage_ratio && (!worst || ratio < worst.ratio)) worst = { stage: k, value: r2(v, 4), blended: blended[k], ratio: r2(ratio, 2) };
       }
-      row.bottleneck = worst; return row;
+      row.bottleneck = worst;
+      // people lost vs the blended rate at each people-stage (anonymous stages are events, not people)
+      const base = { lead_to_registration: r.identified_leads, registration_to_confirmed: r.registered, registered_to_verified_visit: r.registered };
+      row.people_lost_vs_blended = Object.entries(base).map(([k, n]) => { const v = row[k]; const b = blended[k]; return v === null || b === null || v === undefined || v >= b ? null : { stage: k, people: Math.round(n * (b - v)) }; }).filter((x) => x && x.people > 0).sort((a, b) => b.people - a.people);
+      return row;
     });
-    // week over week (last 7 days ending as-of vs previous 7)
-    const d0 = addDays(asOf, -6), p1 = addDays(asOf, -7), p0 = addDays(asOf, -13);
+    const leaks = matrix.flatMap((m) => m.people_lost_vs_blended.map((l) => ({ campaign_name: m.campaign_name, stage: l.stage, people_lost: l.people, campaign_rate: m[l.stage], blended_rate: blended[l.stage] }))).sort((a, b) => b.people_lost - a.people_lost);
+    // week over week: last 7 days ending as-of (or ending on the last day with spend, once campaigns have stopped) vs the 7 before
+    const lastAct = C.daily.reduce((m, d) => (d.activity_date <= asOf && (d.marketing_spend_inr || 0) > 0 && d.activity_date > m ? d.activity_date : m), '');
+    const wEnd = lastAct && daysBetween(lastAct, asOf) >= 3 ? lastAct : asOf;
+    const d0 = addDays(wEnd, -6), p1 = addDays(wEnd, -7), p0 = addDays(wEnd, -13);
     const wow = cm.campaigns.map((r) => {
-      const cur = funnel(db, { asOf, from: d0, campaign: r.campaign_id }); const prev = funnel(db, { asOf: p1, from: p0, campaign: r.campaign_id });
+      const cur = funnel(db, { asOf: wEnd, from: d0, campaign: r.campaign_id }); const prev = funnel(db, { asOf: p1, from: p0, campaign: r.campaign_id });
       const ch = (a, b) => (b ? r2((a - b) / b, 3) : (a ? null : 0));
-      return { campaign_name: r.campaign_name, window: `${d0}..${asOf} vs ${p0}..${p1}`, leads: [cur.identified_external_people, prev.identified_external_people, ch(cur.identified_external_people, prev.identified_external_people)], registrations: [cur.registered_external_people, prev.registered_external_people, ch(cur.registered_external_people, prev.registered_external_people)], spend_inr: [cur.spend_inr, prev.spend_inr, ch(cur.spend_inr, prev.spend_inr)] };
+      return { campaign_name: r.campaign_name, window: `${d0}..${wEnd} vs ${p0}..${p1}`, leads: [cur.identified_external_people, prev.identified_external_people, ch(cur.identified_external_people, prev.identified_external_people)], registrations: [cur.registered_external_people, prev.registered_external_people, ch(cur.registered_external_people, prev.registered_external_people)], spend_inr: [cur.spend_inr, prev.spend_inr, ch(cur.spend_inr, prev.spend_inr)] };
     });
     const flags = [];
     const t = targetsAsOf(db, asOf);
@@ -357,7 +364,7 @@
     }
     if (f.opted_out_people) flags.push({ severity: 'low', flag: `${f.opted_out_people} people opted out — exclude from nurture sends` });
     const dq = dataQuality(db); if (dq.duplicate_rows_removed_total) flags.push({ severity: 'info', flag: `${dq.duplicate_rows_removed_total} duplicate import rows ignored (${Object.entries(dq.duplicate_rows_removed).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(', ')})` });
-    return { as_of: asOf, blended_stage_conversion: blended, stage_matrix: matrix, bottlenecks: matrix.filter((m) => m.bottleneck).map((m) => ({ campaign_name: m.campaign_name, ...m.bottleneck })), week_over_week: wow, flags, notes: ['Stage ratios < ' + th.weak_stage_ratio + '× blended are flagged as bottlenecks.', 'Anonymous stages (click→session→form start) are event counts, not people.'] };
+    return { as_of: asOf, blended_stage_conversion: blended, stage_matrix: matrix, bottlenecks: matrix.filter((m) => m.bottleneck).map((m) => ({ campaign_name: m.campaign_name, ...m.bottleneck })), biggest_leaks_people: leaks.slice(0, 8), week_over_week: wow, week_over_week_end: wEnd, week_over_week_note: wEnd !== asOf ? `No spend after ${wEnd}, so the comparison uses the last 7 days with activity.` : null, flags, notes: ['Stage ratios < ' + th.weak_stage_ratio + '× blended are flagged as bottlenecks.', 'biggest_leaks_people = people a campaign lost at a step compared with converting at the blended rate (upstream count × rate gap).', 'Anonymous stages (click→session→form start) are event counts, not people.'] };
   }
 
   function addDays(d, n) { const t = Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) + n * 86400000; const x = new Date(t); return `${x.getUTCFullYear()}-${pad(x.getUTCMonth() + 1)}-${pad(x.getUTCDate())}`; }
@@ -448,17 +455,76 @@
   }
 
   // ---------- generic query over cleaned views ----------
+  const WD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const dayIdx = (d) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10))).getUTCDay();
+  const weekday = (d) => (d && d.length >= 10 ? WD[dayIdx(d)] : null);
+  const weekdayNum = (d) => (d && d.length >= 10 ? ((dayIdx(d) + 6) % 7) + 1 : null); // 1 = Monday … 7 = Sunday
+  const tsMs = (s) => (s ? Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10), +(s.slice(11, 13) || 0), +(s.slice(14, 16) || 0), +(s.slice(17, 19) || 0)) : null);
+  /** Per-person facts as of a timestamp (registrations, verified visits, interactions), cached on the cleaned db. */
+  function personFacts(C, end) {
+    C._pf = C._pf || {}; if (C._pf[end]) return C._pf[end];
+    const regBy = {}; const visits = {}; const inter = {}; const opt = {};
+    for (const r of C.registrations) {
+      if (!r.registered_at || r.registered_at > end) continue;
+      const o = regBy[r.person_id] || (regBy[r.person_id] = { n: 0, first: null, camp: null, last: null, lastReg: null });
+      o.n++; if (!o.first || r.registered_at < o.first) { o.first = r.registered_at; o.camp = r.campaign_id; }
+      if (!o.last || r.registered_at >= o.last) { o.last = r.registered_at; o.lastReg = r.registration_id; }
+    }
+    for (const k of C.checkins) {
+      if (!k.occurred_at || k.occurred_at > end || !(k.result === 'admitted' && k.verification === 'verified')) continue;
+      const o = visits[k.person_id] || (visits[k.person_id] = { days: new Set(), viaReg: false });
+      o.days.add(k.occurred_at.slice(0, 10)); if (k.registration_id) o.viaReg = true;
+    }
+    for (const i of C.interactions) { if (!i.occurred_at || i.occurred_at > end) continue; inter[i.person_id] = (inter[i.person_id] || 0) + 1; if (i.event_type === 'opted_out') opt[i.person_id] = 1; }
+    return (C._pf[end] = { regBy, visits, inter, opt });
+  }
+  function personRow(C, p, end) {
+    const pf = personFacts(C, end); const rg = pf.regBy[p.person_id]; const v = pf.visits[p.person_id];
+    const days = v ? [...v.days].sort() : []; const d0 = p.first_seen_at && p.first_seen_at.slice(0, 10);
+    return {
+      ...p, first_campaign_name: p.first_campaign_id ? campaignName(C, p.first_campaign_id) : null, first_seen_date: d0, first_seen_weekday: weekday(d0),
+      registered: rg ? 1 : 0, registrations: rg ? rg.n : 0, first_registered_at: rg ? rg.first : null, registration_campaign_name: rg ? campaignName(C, rg.camp) : null,
+      days_to_register: rg && p.first_seen_at ? r2((tsMs(rg.first) - tsMs(p.first_seen_at)) / 86400000, 3) : null,
+      latest_status: rg ? latestStatus(C, rg.lastReg, end) : null,
+      came: days.length ? 1 : 0, days_attended: days.length, attended_dates: days.join(', ') || null, walk_in: v && !v.viaReg ? 1 : 0,
+      interactions: pf.inter[p.person_id] || 0, opted_out: pf.opt[p.person_id] ? 1 : 0,
+    };
+  }
   const VIEWS = {
-    people: { ts: 'first_seen_at', build: (C, end) => C.people.filter((p) => !p.first_seen_at || p.first_seen_at <= end).map((p) => ({ ...p, first_campaign_name: p.first_campaign_id ? campaignName(C, p.first_campaign_id) : null, first_seen_date: p.first_seen_at && p.first_seen_at.slice(0, 10) })) },
-    interactions: { ts: 'occurred_at', build: (C, end) => C.interactions.filter((i) => i.occurred_at <= end).map((i) => ({ ...i, campaign_name: campaignName(C, i.campaign_id), person_type: (C.personById[i.person_id] || {}).person_type, date: i.occurred_at.slice(0, 10), week: weekStart(i.occurred_at.slice(0, 10)) })) },
-    registrations: { ts: 'registered_at', build: (C, end) => C.registrations.filter((r) => r.registered_at <= end).map((r) => ({ ...r, campaign_name: campaignName(C, r.campaign_id), person_type: (C.personById[r.person_id] || {}).person_type, latest_status: latestStatus(C, r.registration_id, end), date: r.registered_at.slice(0, 10), week: weekStart(r.registered_at.slice(0, 10)) })) },
-    registration_history: { ts: 'effective_at', build: (C, end) => C.reg_history.filter((h) => h.effective_at <= end).map((h) => ({ ...h, campaign_name: campaignName(C, h.campaign_id), person_type: (C.personById[h.person_id] || {}).person_type, date: h.effective_at.slice(0, 10) })) },
-    checkins: { ts: 'occurred_at', build: (C, end) => C.checkins.filter((k) => k.occurred_at <= end).map((k) => ({ ...k, campaign_name: campaignName(C, k.campaign_id), person_type: (C.personById[k.person_id] || {}).person_type, date: k.occurred_at.slice(0, 10), hour: k.occurred_at.slice(11, 13) })) },
-    daily_marketing: { ts: 'activity_date', build: (C, end) => C.daily.filter((d) => d.activity_date <= end.slice(0, 10)).map((d) => ({ ...d, campaign_name: campaignName(C, d.campaign_id), week: weekStart(d.activity_date), month: d.activity_date.slice(0, 7) })) },
+    person_funnel: { ts: 'first_seen_at', build: (C, end) => C.people.filter((p) => p.person_type === 'external' && (!p.first_seen_at || p.first_seen_at <= end)).map((p) => personRow(C, p, end)) },
+    people: { ts: 'first_seen_at', build: (C, end) => C.people.filter((p) => !p.first_seen_at || p.first_seen_at <= end).map((p) => personRow(C, p, end)) },
+    interactions: { ts: 'occurred_at', build: (C, end) => C.interactions.filter((i) => i.occurred_at <= end).map((i) => ({ ...i, campaign_name: campaignName(C, i.campaign_id), person_type: (C.personById[i.person_id] || {}).person_type, date: i.occurred_at.slice(0, 10), week: weekStart(i.occurred_at.slice(0, 10)), weekday: weekday(i.occurred_at) })) },
+    registrations: { ts: 'registered_at', build: (C, end) => { const pf = personFacts(C, end); return C.registrations.filter((r) => r.registered_at <= end).map((r) => { const p = C.personById[r.person_id] || {}; return { ...r, campaign_name: campaignName(C, r.campaign_id), person_type: p.person_type, latest_status: latestStatus(C, r.registration_id, end), date: r.registered_at.slice(0, 10), week: weekStart(r.registered_at.slice(0, 10)), weekday: weekday(r.registered_at), weekday_num: weekdayNum(r.registered_at), hour: r.registered_at.slice(11, 13), came: pf.visits[r.person_id] ? 1 : 0, first_campaign_name: p.first_campaign_id ? campaignName(C, p.first_campaign_id) : null, days_since_first_touch: p.first_seen_at ? r2((tsMs(r.registered_at) - tsMs(p.first_seen_at)) / 86400000, 3) : null }; }); } },
+    registration_history: { ts: 'effective_at', build: (C, end) => C.reg_history.filter((h) => h.effective_at <= end).map((h) => ({ ...h, campaign_name: campaignName(C, h.campaign_id), person_type: (C.personById[h.person_id] || {}).person_type, date: h.effective_at.slice(0, 10), weekday: weekday(h.effective_at) })) },
+    checkins: { ts: 'occurred_at', build: (C, end) => C.checkins.filter((k) => k.occurred_at <= end).map((k) => ({ ...k, campaign_name: campaignName(C, k.campaign_id), person_type: (C.personById[k.person_id] || {}).person_type, date: k.occurred_at.slice(0, 10), weekday: weekday(k.occurred_at), hour: k.occurred_at.slice(11, 13), verified_admit: k.result === 'admitted' && k.verification === 'verified' ? 1 : 0 })) },
+    daily_marketing: { ts: 'activity_date', build: (C, end) => C.daily.filter((d) => d.activity_date <= end.slice(0, 10)).map((d) => ({ ...d, campaign_name: campaignName(C, d.campaign_id), week: weekStart(d.activity_date), month: d.activity_date.slice(0, 7), weekday: weekday(d.activity_date), weekday_num: weekdayNum(d.activity_date) })) },
     campaigns: { build: (C) => C.campaigns.map((c) => ({ ...c })) },
     targets: { build: (C) => C.targets.map((t) => ({ ...t })) },
     tasks: { build: (C, end, db) => (db.tasks || []).map((t) => ({ ...t, campaign_name: t.campaign_id ? campaignName(C, t.campaign_id) : null })) },
   };
+  /** Read-only SQL over the same cleaned, as-of-filtered views (AlaSQL). One SELECT/WITH statement; no I/O. */
+  function runSql(db, spec = {}) {
+    const A = (typeof root !== 'undefined' && root.alasql) || (typeof require !== 'undefined' ? require('alasql') : null);
+    if (!A) throw new Error('SQL engine not loaded yet');
+    const C = clean(db); const asOf = spec.as_of || C.defaultAsOf; const end = endOf(asOf);
+    const sql = String(spec.sql || '').trim().replace(/;+\s*$/, '');
+    const bare = sql.replace(/'(?:[^']|'')*'/g, "''");
+    if (!/^(select|with)\b/i.test(sql)) throw new Error('Only one read-only SELECT (or WITH … SELECT) statement is allowed.');
+    if (/;/.test(bare)) throw new Error('One statement only (no semicolons).');
+    if (/\b(insert|update|delete|drop|create|alter|into|attach|detach|require|declare|truncate|exec|execute|reindex)\b/i.test(bare)) throw new Error('Read-only: SELECT statements only.');
+    if (/\b(csv|tsv|xlsx|xls|json|txt|html|indexeddb|localstorage|file|ods)\s*\(/i.test(bare) || /[`{}@$?]/.test(bare)) throw new Error('Only the app\'s tables can be queried (no files, URLs, parameters or JavaScript).');
+    const used = Object.keys(VIEWS).filter((t) => new RegExp(`\\b${t}\\b`, 'i').test(bare));
+    if (!used.length) throw new Error(`Query one of these tables: ${Object.keys(VIEWS).join(', ')}`);
+    const sdb = new A.Database();
+    used.forEach((t) => { sdb.tables[t] = { data: VIEWS[t].build(C, end, db) }; });
+    let rows;
+    try { rows = sdb.exec(sql); } catch (e) { throw new Error('SQL error: ' + String(e.message).split('\n')[0] + ' — ' + String(e.message).split('\n').slice(1, 3).join(' ') + '. Tips: avoid keywords as aliases (avg, count, sum, min, max, value); dates are text \'YYYY-MM-DD\'; tables: ' + Object.keys(VIEWS).join(', ') + '; check columns with get_data_dictionary.'); }
+    if (!Array.isArray(rows)) rows = [rows];
+    const lim = Math.min(Math.max(1, spec.limit || 100), 200);
+    const clip = (v) => (typeof v === 'number' ? r2(v, 4) : v);
+    const out = rows.slice(0, lim).map((r) => (r && typeof r === 'object' ? Object.fromEntries(Object.entries(r).map(([k, v]) => [k, clip(v)])) : r));
+    return { as_of: asOf, sql, tables: used, row_count: rows.length, rows: out, truncated: rows.length > lim, note: 'Rows come from the cleaned views: duplicates removed, nothing after the as-of date. person_funnel holds external people only; in other tables filter person_type = \'external\' for KPI counts.' };
+  }
   function query(db, spec = {}) {
     const C = clean(db); const asOf = spec.as_of || C.defaultAsOf; const end = endOf(asOf);
     const v = VIEWS[spec.table]; if (!v) throw new Error(`Unknown table ${spec.table}. Tables: ${Object.keys(VIEWS).join(', ')}`);
@@ -495,6 +561,8 @@
       if (measure === 'avg') return nums.length ? r2(nums.reduce((s, x) => s + x, 0) / nums.length, 4) : null;
       if (measure === 'min') return nums.length ? Math.min(...nums) : null;
       if (measure === 'max') return nums.length ? Math.max(...nums) : null;
+      if (measure === 'median') { if (!nums.length) return null; const s = nums.slice().sort((a, b) => a - b); const m = Math.floor(s.length / 2); return r2(s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2, 4); }
+      if (measure === 'rate') { if (!rs.length) return null; const yes = rs.filter((r) => { const x = r[mf]; return x === 1 || x === true || x === '1' || String(x).toLowerCase() === 'true' || String(x).toLowerCase() === 'yes'; }).length; return r2(yes / rs.length, 4); }
       throw new Error(`Unsupported measure ${measure}`);
     };
     const limit = Math.min(spec.limit || 50, 200);
@@ -513,6 +581,15 @@
   }
 
   const DATA_DICTIONARY = {
+    join_keys: 'person_id links people, person_funnel, interactions, registrations, registration_history and checkins; registration_id links registrations, registration_history and checkins; campaign_id links everything to campaigns.',
+    derived_fields: {
+      person_funnel: 'one row per EXTERNAL person: first_seen_at/date/weekday, first_campaign_name, registered (1/0), registrations, first_registered_at, registration_campaign_name, days_to_register (first touch → first registration, days), latest_status, came (1/0 verified visitor), days_attended (0–2), attended_dates, walk_in (1/0), interactions, opted_out (1/0)',
+      people: 'same columns as person_funnel but every person_type (external, internal, staff, test)',
+      registrations: 'date, week, weekday, weekday_num (1 = Monday), hour, latest_status, came (1/0), first_campaign_name, days_since_first_touch, person_type',
+      checkins: 'date, weekday, hour, verified_admit (1/0), person_type',
+      daily_marketing: 'week, month, weekday, weekday_num',
+      interactions: 'date, week, weekday, person_type',
+    },
     tables: {
       campaigns: '7 attendee-acquisition campaigns (id, name, channel, audience, owner, planned dates) + app fields status, planned_budget_inr, notes.',
       daily_marketing: 'Daily anonymous platform counts per campaign (impressions, clicks, reported_reach — not unique, landing_page_sessions, registration_starts) and net spend in INR (credits negative).',
@@ -534,6 +611,6 @@
     },
   };
 
-  const api = { SCHEMA, TABLE_LABELS, normalizeWorkbook, toNaiveIST, clean, funnel, overview, campaignMetrics, recommend, diagnose, series, SERIES_METRICS, budget, projection, scenario, query, VIEWS, dataQuality, targetsAsOf, DATA_DICTIONARY, DEFAULT_THRESHOLDS, addDays, daysBetween, weekStart, campaignName, resolveCampaigns, pct, r2 };
+  const api = { SCHEMA, TABLE_LABELS, normalizeWorkbook, toNaiveIST, clean, funnel, overview, campaignMetrics, recommend, diagnose, series, SERIES_METRICS, budget, projection, scenario, query, runSql, VIEWS, weekday, dataQuality, targetsAsOf, DATA_DICTIONARY, DEFAULT_THRESHOLDS, addDays, daysBetween, weekStart, campaignName, resolveCampaigns, pct, r2 };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GCEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

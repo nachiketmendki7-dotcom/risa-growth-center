@@ -19,7 +19,8 @@
     { name: 'get_budget_status', description: 'Approved budget in effect, spend, remaining, pacing vs time elapsed, credits, per-campaign spend vs planned budget.', parameters: { type: T.O, properties: { ...asOfP } } },
     { name: 'get_projection', description: 'Pre-event projection of registrations and verified visitors from the 14-day run-rate (uses editable show-up assumption); post-event returns actuals.', parameters: { type: T.O, properties: { ...asOfP, show_up_assumption: { type: T.N, description: '0-1, optional override' } } } },
     { name: 'simulate_budget_shift', description: 'What-if: move budget between campaigns; estimates outcome change with a diminishing-returns model calibrated on each campaign\'s actuals. Output is a model estimate, not data.', parameters: { type: T.O, properties: { moves: { type: T.A, items: { type: T.O, properties: { from_campaign: { type: T.S }, to_campaign: { type: T.S }, amount_inr: { type: T.N } }, required: ['amount_inr'] } }, elasticity: { type: T.N, description: 'default 0.25' }, ...asOfP }, required: ['moves'] } },
-    { name: 'query_data', description: 'Flexible count / distinct / sum / avg / min / max with filters and group-by over cleaned tables (duplicates removed, as-of filtered). Tables: people, interactions, registrations (has latest_status as of date), registration_history, checkins (has person_type, result, verification, source, date, hour), daily_marketing (has week, month), campaigns, targets, tasks. Use for any question the other tools do not cover.', parameters: { type: T.O, properties: { table: { type: T.S, enum: Object.keys(E.VIEWS) }, filters: { type: T.A, items: { type: T.O, properties: { field: { type: T.S }, op: { type: T.S, enum: ['=', '!=', '>', '>=', '<', '<=', 'in', 'contains', 'is_null', 'not_null'] }, value: { type: T.S, description: 'Comparison value; numbers as digits; for "in" use comma-separated values' } }, required: ['field', 'op'] } }, group_by: { type: T.A, items: { type: T.S } }, measure: { type: T.S, enum: ['count', 'count_distinct', 'sum', 'avg', 'min', 'max'] }, measure_field: { type: T.S }, sort: { type: T.S, enum: ['desc', 'asc', 'key'] }, limit: { type: T.I }, return_rows: { type: T.B, description: 'include up to 25 sample rows' }, ...asOfP }, required: ['table'] } },
+    { name: 'query_data', description: 'Simple count / distinct / sum / avg / median / min / max / rate with filters and one group-by over the cleaned tables (duplicates removed, as-of filtered). Tables: person_funnel (one row per external person with registered, came, days_attended, days_to_register, latest_status, interactions …), people, interactions, registrations (latest_status, weekday, came, days_since_first_touch), registration_history, checkins (verified_admit, date, weekday, hour), daily_marketing (week, month, weekday), campaigns, targets, tasks. measure "rate" = share of rows where measure_field is 1/true. For joins or anything more complex use run_sql.', parameters: { type: T.O, properties: { table: { type: T.S, enum: Object.keys(E.VIEWS) }, filters: { type: T.A, items: { type: T.O, properties: { field: { type: T.S }, op: { type: T.S, enum: ['=', '!=', '>', '>=', '<', '<=', 'in', 'contains', 'is_null', 'not_null'] }, value: { type: T.S, description: 'Comparison value; numbers as digits; for "in" use comma-separated values' } }, required: ['field', 'op'] } }, group_by: { type: T.A, items: { type: T.S } }, measure: { type: T.S, enum: ['count', 'count_distinct', 'sum', 'avg', 'median', 'min', 'max', 'rate'] }, measure_field: { type: T.S }, sort: { type: T.S, enum: ['desc', 'asc', 'key'] }, limit: { type: T.I }, return_rows: { type: T.B, description: 'include up to 25 sample rows' }, ...asOfP }, required: ['table'] } },
+    { name: 'run_sql', description: 'Run ONE read-only SQL SELECT (AlaSQL dialect: JOIN, GROUP BY, HAVING, CASE, COUNT(DISTINCT), MEDIAN, subqueries, LIMIT) over the same cleaned, as-of-filtered tables: person_funnel, people, interactions, registrations, registration_history, checkins, daily_marketing, campaigns, targets, tasks. Use it for questions the other tools do not answer directly: weekday or hour patterns, time from first touch to registration, people who came on one day only, cohorts, cross-table comparisons. person_funnel already holds the per-person funnel flags (external people only); in other tables filter person_type = \'external\' for KPI counts. Dates are text \'YYYY-MM-DD\', timestamps \'YYYY-MM-DD HH:MM:SS\' (IST). Do not use reserved words such as avg or count as column aliases.', parameters: { type: T.O, properties: { sql: { type: T.S, description: 'A single SELECT statement' }, ...asOfP }, required: ['sql'] } },
     { name: 'calculate', description: 'Exact arithmetic on numbers you already obtained from tools (e.g. "(2200-2050)/2200*100"). Always use this instead of mental math.', parameters: { type: T.O, properties: { expression: { type: T.S } }, required: ['expression'] } },
     { name: 'list_campaigns', description: 'Campaign records: id, name, channel, audience, owner, status, planned budget, planned dates, notes; plus the list of known owners.', parameters: { type: T.O, properties: {} } },
     { name: 'list_tasks', description: 'Execution tasks with owner, campaign, due date, status, priority, overdue flag (relative to the as-of date).', parameters: { type: T.O, properties: { status: { type: T.S, enum: ['todo', 'doing', 'blocked', 'done'] }, owner: { type: T.S }, ...campP, overdue_only: { type: T.B } } } },
@@ -27,7 +28,8 @@
     { name: 'propose_task_update', description: 'Propose changing an existing task (status, owner, due date, priority). Applied only after user confirmation.', parameters: { type: T.O, properties: { task_id: { type: T.S }, status: { type: T.S, enum: ['todo', 'doing', 'blocked', 'done'] }, owner_name: { type: T.S }, due_date: { type: T.S }, priority: { type: T.S, enum: ['P1', 'P2', 'P3'] }, reason: { type: T.S } }, required: ['task_id', 'reason'] } },
     { name: 'propose_campaign_change', description: 'Propose changing a campaign\'s status (active/paused/stopped), planned budget or owner. Applied only after user confirmation.', parameters: { type: T.O, properties: { ...campP, status: { type: T.S, enum: ['active', 'paused', 'stopped'] }, planned_budget_inr: { type: T.N }, owner_name: { type: T.S }, reason: { type: T.S } }, required: ['campaign', 'reason'] } },
     { name: 'get_data_dictionary', description: 'Tables, metric definitions, attribution rules and what the data does NOT contain. Use when unsure whether data can answer a question.', parameters: { type: T.O, properties: {} } },
-    { name: 'get_pune_plan', description: 'The Pune 2027 festival growth plan model (floor / base / stretch verified attendees, budget by bet, assumptions), calibrated live on current per-campaign actuals.', parameters: { type: T.O, properties: { budget_inr: { type: T.N, description: 'optional total marketing budget, default 1000000' } } } },
+    { name: 'get_pune_plan', description: 'The Pune 2027 festival plan model, calibrated live on the current per-campaign actuals: floor / commit / stretch attendees with the full funnel (reach, leads, registrations, gates), conversion rates, ₹ per lead / registration / attendee, budget by channel and by bet, leave-one-out bet contributions, venue cap and assumptions. MODEL ESTIMATE, not observed data.', parameters: { type: T.O, properties: { budget_inr: { type: T.N, description: 'optional total marketing budget, default 1000000' }, include_budget_curve: { type: T.B, description: 'add outcomes at ₹2.5L–₹20L and where each case hits the venue cap' } } } },
+    { name: 'get_bet_gates', description: 'The five Pune 2027 bets with their test, gate timing, metric, scale / fix / kill rule, early signal, biggest risk, the latest reading the team entered (sample readings are flagged) and the resulting call and next action.', parameters: { type: T.O, properties: {} } },
   ];
 
   // Gemini rejects OBJECT schemas with no properties: omit parameters for no-argument tools
@@ -36,7 +38,13 @@
   const asOfOf = (a) => (a && a.as_of_date) || S.asOf();
   function ownerByName(name) { if (!name) return null; const C = S.C; const hit = Object.entries(C.owners).find(([, n]) => n.toLowerCase() === String(name).toLowerCase()) || Object.entries(C.owners).find(([, n]) => n.toLowerCase().includes(String(name).toLowerCase())); return hit ? { owner_id: hit[0], owner_name: hit[1] } : null; }
 
-  function exec(name, a = {}) {
+  let sqlReady = null;
+  function loadSql() {
+    if (window.alasql) return Promise.resolve();
+    if (!sqlReady) sqlReady = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'vendor/alasql.min.js'; sc.onload = () => res(); sc.onerror = () => { sqlReady = null; rej(new Error('Could not load the SQL engine')); }; document.head.appendChild(sc); });
+    return sqlReady;
+  }
+  async function exec(name, a = {}) {
     const db = S.db; const th = S.settings.thresholds;
     switch (name) {
       case 'get_overview': { const o = E.overview(db, { asOf: asOfOf(a) }); return o; }
@@ -52,6 +60,7 @@
         const filters = (a.filters || []).map((f) => { let v = f.value; if (['>', '>=', '<', '<='].includes(f.op) && v !== undefined && v !== '' && !isNaN(Number(v)) && !/^\d{4}-\d{2}/.test(v)) v = Number(v); return { field: f.field, op: f.op, value: v }; });
         return E.query(db, { table: a.table, filters, group_by: a.group_by, measure: a.measure, measure_field: a.measure_field, sort: a.sort, limit: a.limit, return_rows: a.return_rows, as_of: asOfOf(a) });
       }
+      case 'run_sql': { await loadSql(); return E.runSql(db, { sql: a.sql, as_of: asOfOf(a), limit: a.limit }); }
       case 'calculate': return { expression: a.expression, result: calc(a.expression) };
       case 'list_campaigns': return { campaigns: S.C.campaigns.map((c) => ({ campaign_id: c.campaign_id, campaign_name: c.campaign_name, channel: c.channel, target_audience: c.target_audience, owner: c.owner_name, status: c.status || 'active', planned_budget_inr: c.planned_budget_inr ?? null, planned_start: c.planned_start_at, planned_end: c.planned_end_at, notes: c.notes || null })), owners: S.C.owners };
       case 'list_tasks': {
@@ -80,7 +89,8 @@
         return { status: 'awaiting_user_confirmation', proposal_id: id };
       }
       case 'get_data_dictionary': return Object.assign({}, E.DATA_DICTIONARY, { campaigns: S.C.campaigns.map((c) => `${c.campaign_id} ${c.campaign_name}`), date_range: [S.C.historyStart, S.C.defaultAsOf], event: [S.C.ev.event_starts_at, S.C.ev.event_ends_at] });
-      case 'get_pune_plan': return window.GCPlan ? window.GCPlan.summary(a.budget_inr || 1000000) : { error: 'plan model unavailable' };
+      case 'get_pune_plan': { if (!window.GCPlan) return { error: 'plan model unavailable' }; const out = window.GCPlan.summary(a.budget_inr || 1000000); if (a.include_budget_curve) out.budget_curve = window.GCPlan.curve(); return out; }
+      case 'get_bet_gates': return window.GCPlan ? window.GCPlan.gates(S.db.bet_readings) : { error: 'plan model unavailable' };
       default: throw new Error('Unknown tool ' + name);
     }
   }
@@ -99,17 +109,19 @@
 
   function systemPrompt() {
     const C = S.C; const asOf = S.asOf(); const t = E.targetsAsOf(S.db, asOf);
-    return `You are the embedded Growth Analyst & Copilot inside "CampusFest Growth Center", a command center for an attendee-growth campaign (challenge: maximise unique verified external attendees).
+    return `You are the analyst inside "Turnout", the growth desk for an attendee-growth campaign (goal: the most unique, verified external people through the festival gates).
 Context right now:
 - Dataset: ${S.db.meta && S.db.meta.source} — event "${C.ev.event_name}" ${C.ev.event_starts_at} → ${C.ev.event_ends_at} (IST). History ${C.historyStart} → ${C.defaultAsOf}.
 - The user's selected as-of date is ${asOf} (end of day IST). Use it unless the user names another date. Target version in effect: ${t ? `${t.target_version} (identified ${t.identified_external_people_goal}, registrations ${t.registration_goal}, unique verified visitors ${t.unique_external_visitors_goal}, budget ₹${t.marketing_budget_inr})` : 'none yet'}.
 - Campaigns: ${C.campaigns.map((c) => `${c.campaign_id} ${c.campaign_name} [${c.status || 'active'}, owner ${c.owner_name}]`).join('; ')}.
 - Owners: ${Object.values(C.owners).join(', ')}.
+- Also in the app: the Pune 2027 festival plan (get_pune_plan, a model calibrated on this data) and its five bet gates with readings the team enters (get_bet_gates). Both are plans and models, not observed data.
 Rules:
-1. Every number you state must come from a tool result in this conversation. Never estimate from general knowledge. Use 'calculate' for any arithmetic (differences, %, ratios, sums) — do not do mental math.
+1. Every number you state must come from a tool result in this conversation. Never estimate from general knowledge. Use 'calculate' for any arithmetic (differences, %, ratios, sums) — do not do mental math. Never work out weekdays, durations, overlaps or counts in your head from dates or sample rows: compute them with query_data or run_sql.
+1b. Tool choice: the specific tools (get_overview, get_funnel, get_campaign_metrics, diagnose_performance, get_recommendations, get_budget_status, get_projection) apply the official counting rules, so use them for standard KPIs. For anything else use run_sql (or query_data for a simple count/group-by). If a query errors, read the error, fix the SQL and retry once or twice before giving up.
 2. Data can change at any time (users edit/import data). Re-run tools for each new question instead of reusing old numbers.
 3. Separate EVIDENCE (observed data) from ASSUMPTIONS/MODEL ESTIMATES (projection, simulate_budget_shift, get_pune_plan, editable thresholds). Label them explicitly.
-4. If the data cannot answer (e.g. demographics, college names, revenue/ticket price, satisfaction, reasons for no-shows, unique reach, creative-level data) say so plainly, name what is missing, and offer the closest answer the data does support. Check get_data_dictionary when unsure. Never invent fields or values.
+4. If the data cannot answer (e.g. demographics, college names, revenue/ticket price, satisfaction, reasons for no-shows, unique reach, creative-level data) say so plainly, name what is missing, and offer the closest answer the data does support. Before saying a field or link is missing, check get_data_dictionary: person_id joins people, interactions, registrations, history and check-ins, and many derived fields already exist. Never invent fields or values. If a result rests on a small sample (under ~30 people or ₹5,000), say the evidence is thin.
 5. Attribution: leads = first-touch campaign; registrations = acquisition campaign; visitors = check-in campaign (empty = walk-in). Visitors = distinct external people with admitted+verified check-ins. Reach/impressions are not unique people.
 6. When diagnosing, name the stage and the size of the gap vs blended; when recommending, say SCALE / CHANGE / STOP with the threshold and the evidence, plus the trade-off or risk.
 7. Actions: you cannot change data directly. When the user asks you to create/assign/update tasks or change a campaign, CALL propose_task / propose_task_update / propose_campaign_change right away (one call per action, with owner, campaign, due date, priority and data-backed rationale) — the Confirm card IS the permission step, so do not ask "shall I proceed?" in text. Then tell the user to review and click Confirm on each card. Only say something was created/changed if a later [app note] says the user confirmed it. Default due dates to a few days after the as-of date.
@@ -209,7 +221,7 @@ Rules:
         const responses = [];
         for (const p of calls) {
           const { name, args, id } = p.functionCall; let result;
-          try { result = exec(name, args || {}); } catch (e) { result = { error: e.message }; }
+          try { result = await exec(name, args || {}); } catch (e) { result = { error: e.message }; }
           traceChip(traces, name, args, result);
           let payload = result; const s = JSON.stringify(result); if (s.length > 14000) payload = { truncated: true, preview: s.slice(0, 14000) };
           const fr = { name, response: { result: payload } }; if (id) fr.id = id;
@@ -253,6 +265,7 @@ Rules:
     $('#cp-close').onclick = () => document.body.classList.remove('cp-open');
     $('#cp-new').onclick = () => { convo = []; lastRev = null; $('#cp-log').querySelectorAll('.msg:not(.intro)').forEach((m) => m.remove()); };
     checkStatus();
+    setTimeout(() => { loadSql().catch(() => {}); }, 4000);
   }
   window.GCCopilot = { mount, ask, exec, TOOLS, calc, systemPrompt, open: (q) => { document.body.classList.add('cp-open'); if (q) ask(q); } };
 })();

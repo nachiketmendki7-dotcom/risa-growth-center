@@ -8,5 +8,8 @@
   },
   "scripts": {
     "test": "node tools/test-engine.cjs"
+  },
+  "devDependencies": {
+    "alasql": "^4.23.4"
   }
 }

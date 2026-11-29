@@ -16,4 +16,16 @@ const s = P.summary(1000000, db); eq('plan floor/base/stretch', [s.floor_2025_pl
 // changed data must flow through
 const db2 = JSON.parse(JSON.stringify(db)); db2.daily.push({ activity_id: 'AD-TEST', activity_date: '2025-04-01', campaign_id: 'C05', marketing_spend_inr: 10000, impressions: 0, clicks: 0, reported_reach: 0, landing_page_sessions: 0, registration_starts: 0 }); db2.__rev = 99;
 eq('edit flows into spend', E.funnel(db2, { campaign: 'C05' }).spend_inr, 29000);
+// person-level views and SQL (cross-checked with pandas: 2,800 registered, 1,925 came, 725 both days, 620 day 2 only, mean 6.955 days to register)
+const sq = (sql) => E.runSql(db, { sql }).rows;
+eq('SQL: registered and came', sq("SELECT COUNT(*) AS regs, SUM(came) AS came FROM person_funnel WHERE registered = 1")[0], { regs: 2800, came: 1925 });
+eq('SQL: days attended split', sq('SELECT days_attended AS d, COUNT(*) AS n FROM person_funnel GROUP BY days_attended ORDER BY d').map((r) => r.n), [1575, 1325, 725]);
+eq('SQL: came on day 2 only', sq("SELECT COUNT(*) AS n FROM person_funnel WHERE attended_dates = '2025-04-13'")[0].n, 620);
+eq('SQL: mean days first touch to registration', Math.round(sq('SELECT AVG(days_to_register) AS a FROM person_funnel WHERE registered = 1')[0].a * 100) / 100, 6.96);
+eq('SQL: busiest registration weekday', sq("SELECT weekday, COUNT(*) AS n FROM registrations WHERE person_type = 'external' GROUP BY weekday ORDER BY n DESC")[0], { weekday: 'Saturday', n: 441 });
+eq('SQL: as-of filter applies', sq('SELECT COUNT(*) AS n FROM person_funnel')[0].n, 3625);
+eq('SQL as of 31 Jan', E.runSql(db, { sql: 'SELECT COUNT(*) AS n FROM person_funnel', as_of: '2025-01-31' }).rows[0].n, 211);
+let blocked = 0; ['DROP TABLE people', "SELECT * FROM CSV('x')", 'SELECT 1; DELETE FROM tasks', 'SELECT * INTO XLSX("a") FROM people'].forEach((q) => { try { E.runSql(db, { sql: q }); } catch (e) { blocked++; } });
+eq('SQL: writes, files and multiple statements blocked', blocked, 4);
+eq('query_data rate: show-up of registrants', E.query(db, { table: 'person_funnel', filters: [{ field: 'registered', op: '=', value: '1' }], measure: 'rate', measure_field: 'came' }).value, 0.6875);
 console.log(fail ? `${fail} FAILED` : 'ALL PASS'); process.exit(fail ? 1 : 0);

@@ -87,6 +87,8 @@
       }
       case 'propose_campaign_change': {
         const set = E.resolveCampaigns(S.C, a.campaign); const cid = [...set][0]; const c = S.C.campaignById[cid];
+        const same = (!a.status || a.status === (c.status || 'active')) && (a.planned_budget_inr === undefined || a.planned_budget_inr === null || Number(a.planned_budget_inr) === Number(c.planned_budget_inr)) && (!a.owner_name || (ownerByName(a.owner_name) || {}).owner_name === c.owner_name);
+        if (same) throw new Error(`No change to propose: ${c.campaign_name} is already ${c.status || 'active'} with those settings. To scale a campaign, propose a higher planned_budget_inr or a task instead.`);
         const id = 'P' + (++pseq); pending[id] = { kind: 'campaign', args: { ...a, campaign_id: cid }, before: { status: c.status || 'active', planned_budget_inr: c.planned_budget_inr ?? null, owner: c.owner_name, name: c.campaign_name } };
         return { status: 'awaiting_user_confirmation', proposal_id: id };
       }
@@ -196,7 +198,7 @@ Rules:
     lastRev = rev;
     convo.push({ role: 'user', parts: [{ text: sent }] });
     const box = addMsg('bot', '<div class="traces"></div><div class="thinking">Working through the numbers</div>');
-    const traces = box.querySelector('.traces');
+    const traces = box.querySelector('.traces'); let drafted = 0; let expanded = false;
     try {
       for (let step = 0; step < 10; step++) {
         let resp, j;
@@ -215,6 +217,11 @@ Rules:
         const calls = (content.parts || []).filter((p) => p.functionCall);
         if (!calls.length) {
           const txt = (content.parts || []).filter((p) => p.text && !p.thought).map((p) => p.text).join('\n').trim();
+          if (drafted && !expanded && txt.length < 240 && step < 9) {
+            expanded = true;
+            convo.push({ role: 'user', parts: [{ text: '[app note] The user can see the draft cards. Now give the full answer to their question in your normal voice: each call (scale / change / cut or similar) with the numbers behind it, then one line asking them to confirm the cards. Do not draft anything new.' }] });
+            continue;
+          }
           box.querySelector('.thinking').remove();
           const div = document.createElement('div'); div.className = 'answer'; div.innerHTML = md(txt || '(no answer)'); box.appendChild(div);
           const meta = document.createElement('div'); meta.className = 'meta'; const nCalc = traces.querySelectorAll('details').length; meta.textContent = `${nCalc} calculation${nCalc === 1 ? '' : 's'} · as of ${S.asOf()} · ${j.model}`; box.appendChild(meta);
@@ -228,7 +235,7 @@ Rules:
           let payload = result; const s = JSON.stringify(result); if (s.length > 14000) payload = { truncated: true, preview: s.slice(0, 14000) };
           const fr = { name, response: { result: payload } }; if (id) fr.id = id;
           responses.push({ functionResponse: fr });
-          if (result && result.status === 'awaiting_user_confirmation') proposalCard(result.proposal_id, traces);
+          if (result && result.status === 'awaiting_user_confirmation') { drafted++; proposalCard(result.proposal_id, traces); }
         }
         convo.push({ role: 'user', parts: responses });
         $('#cp-log').scrollTop = 1e9;

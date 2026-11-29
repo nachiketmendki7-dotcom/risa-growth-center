@@ -30,6 +30,8 @@
     { name: 'get_pune_plan', description: 'The Pune 2027 festival growth plan model (floor / base / stretch verified attendees, budget by bet, assumptions), calibrated live on current per-campaign actuals.', parameters: { type: T.O, properties: { budget_inr: { type: T.N, description: 'optional total marketing budget, default 1000000' } } } },
   ];
 
+  // Gemini rejects OBJECT schemas with no properties: omit parameters for no-argument tools
+  TOOLS.forEach((t) => { if (t.parameters && (!t.parameters.properties || !Object.keys(t.parameters.properties).length)) delete t.parameters; });
   const pending = {}; let pseq = 0;
   const asOfOf = (a) => (a && a.as_of_date) || S.asOf();
   function ownerByName(name) { if (!name) return null; const C = S.C; const hit = Object.entries(C.owners).find(([, n]) => n.toLowerCase() === String(name).toLowerCase()) || Object.entries(C.owners).find(([, n]) => n.toLowerCase().includes(String(name).toLowerCase())); return hit ? { owner_id: hit[0], owner_name: hit[1] } : null; }

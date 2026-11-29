@@ -287,15 +287,19 @@
     const blendedEff = postEvent ? div(cm.totals.spend_inr, totRegVisitors) : div(cm.totals.spend_inr, totConfirmed);
     const qualKey = postEvent ? 'show_up_rate' : 'lead_to_registration';
     const blendedQual = postEvent ? cm.totals.show_up_rate : cm.totals.lead_to_registration;
+    const per = postEvent ? 'per person through the gates' : 'per confirmed registration';
+    const qn = qualKey === 'show_up_rate' ? 'show-up' : 'lead → registration';
+    const B = Math.round(blendedEff || 0).toLocaleString('en-IN');
     const recs = cm.campaigns.map((r) => {
       const eff = r[effKey]; const q = r[qualKey]; const ratio = eff && blendedEff ? eff / blendedEff : null;
       let decision = 'HOLD'; let why = [];
-      if (r.spend_inr < th.min_spend_inr && r.identified_leads < th.min_leads) { decision = 'INSUFFICIENT DATA'; why.push(`only ₹${r.spend_inr} spend and ${r.identified_leads} leads (< ₹${th.min_spend_inr} / ${th.min_leads} leads minimum)`); }
+      const E0 = eff ? Math.round(eff).toLocaleString('en-IN') : null; const R = r2(ratio, 2);
+      if (r.spend_inr < th.min_spend_inr && r.identified_leads < th.min_leads) { decision = 'INSUFFICIENT DATA'; why.push(`only ₹${r.spend_inr.toLocaleString('en-IN')} spent and ${r.identified_leads} leads so far; no call below ₹${th.min_spend_inr.toLocaleString('en-IN')} or ${th.min_leads} leads`); }
       else if (ratio === null) { decision = 'INSUFFICIENT DATA'; why.push(`no ${postEvent ? 'verified visitors' : 'confirmed registrations'} yet`); }
-      else if (ratio <= th.scale_cost_ratio && (q === null || q >= blendedQual)) { decision = 'SCALE'; why.push(`${effKey} ₹${r2(eff, 0)} is ${r2(ratio, 2)}× blended (≤ ${th.scale_cost_ratio}×) and ${qualKey} ${pct(q)} ≥ blended ${pct(blendedQual)}`); }
-      else if (ratio >= th.stop_cost_ratio && (q === null || q < blendedQual)) { decision = 'STOP / CUT'; why.push(`${effKey} ₹${r2(eff, 0)} is ${r2(ratio, 2)}× blended (≥ ${th.stop_cost_ratio}×) and ${qualKey} ${pct(q)} < blended ${pct(blendedQual)}`); }
-      else if (ratio >= th.change_cost_ratio || (q !== null && q < blendedQual * th.weak_stage_ratio)) { decision = 'CHANGE'; why.push(`${effKey} ₹${r2(eff, 0)} is ${r2(ratio, 2)}× blended; ${qualKey} ${pct(q)} vs blended ${pct(blendedQual)}`); }
-      else { why.push(`${effKey} ₹${r2(eff, 0)} is ${r2(ratio, 2)}× blended — within band`); }
+      else if (ratio <= th.scale_cost_ratio && (q === null || q >= blendedQual)) { decision = 'SCALE'; why.push(`₹${E0} ${per}, ${R}× the blended ₹${B} (scale line ${th.scale_cost_ratio}×), with ${qn} at ${pct(q)} vs ${pct(blendedQual)} overall`); }
+      else if (ratio >= th.stop_cost_ratio && (q === null || q < blendedQual)) { decision = 'STOP / CUT'; why.push(`₹${E0} ${per}, ${R}× the blended ₹${B} (cut line ${th.stop_cost_ratio}×), and ${qn} only ${pct(q)} vs ${pct(blendedQual)} overall`); }
+      else if (ratio >= th.change_cost_ratio || (q !== null && q < blendedQual * th.weak_stage_ratio)) { decision = 'CHANGE'; why.push(`₹${E0} ${per}, ${R}× the blended ₹${B} (change line ${th.change_cost_ratio}×); ${qn} ${pct(q)} vs ${pct(blendedQual)} overall`); }
+      else { why.push(`₹${E0} ${per}, ${R}× the blended ₹${B}: inside the hold band (${th.scale_cost_ratio}× to ${th.change_cost_ratio}×)`); }
       return { campaign_id: r.campaign_id, campaign_name: r.campaign_name, status: r.status, decision, reason: why.join('; '), efficiency_metric: effKey, efficiency_value_inr: r2(eff, 0), efficiency_vs_blended: r2(ratio, 2), quality_metric: qualKey, quality_value: q, spend_inr: r.spend_inr };
     });
     return { as_of: asOf, phase: postEvent ? 'post-event (check-ins available)' : 'pre-event (no verified check-ins yet)', efficiency_metric: effKey, blended_efficiency_inr: r2(blendedEff, 0), quality_metric: qualKey, blended_quality: blendedQual, thresholds: th, recommendations: recs, rule: `SCALE if ${effKey} ≤ ${th.scale_cost_ratio}× blended and ${qualKey} ≥ blended; STOP if ≥ ${th.stop_cost_ratio}× blended and ${qualKey} < blended; CHANGE if ≥ ${th.change_cost_ratio}× blended or ${qualKey} < ${th.weak_stage_ratio}× blended; minimum sample ₹${th.min_spend_inr} spend or ${th.min_leads} leads.` };

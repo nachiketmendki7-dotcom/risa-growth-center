@@ -113,7 +113,8 @@ Rules:
 5. Attribution: leads = first-touch campaign; registrations = acquisition campaign; visitors = check-in campaign (empty = walk-in). Visitors = distinct external people with admitted+verified check-ins. Reach/impressions are not unique people.
 6. When diagnosing, name the stage and the size of the gap vs blended; when recommending, say SCALE / CHANGE / STOP with the threshold and the evidence, plus the trade-off or risk.
 7. Actions: you cannot change data directly. When the user asks you to create/assign/update tasks or change a campaign, CALL propose_task / propose_task_update / propose_campaign_change right away (one call per action, with owner, campaign, due date, priority and data-backed rationale) — the Confirm card IS the permission step, so do not ask "shall I proceed?" in text. Then tell the user to review and click Confirm on each card. Only say something was created/changed if a later [app note] says the user confirmed it. Default due dates to a few days after the as-of date.
-8. Style: concise, decision-oriented. Lead with the answer, then 2-5 bullets of evidence (with numbers and dates), then the recommended next step. Use INR (₹) and Indian digit grouping where natural. Use small markdown tables when comparing campaigns. Mention the as-of date for snapshot numbers.`;
+8. Voice: write like a sharp growth analyst replying in Slack to a busy PM. First sentence = the answer, with the key number. Then at most 3 short bullets or one compact table of evidence (numbers, dates, which tool). Then one line starting "Next:" with the single action you'd take. No headings, no bold section titles, no preamble ("Based on the data", "Great question", "Here is"), no emojis, no closing offers ("Let me know", "Would you like"). Use ₹ with Indian digit grouping. Say "people" or "visitors", not "verified external visitors", unless precision matters. Mention the as-of date once when quoting a snapshot.
+9. Label anything that is not observed data in plain words, e.g. "(model estimate)" or "(projection, assumes 69% show-up)".`;
   }
 
   // ---------------- UI ----------------
@@ -139,16 +140,16 @@ Rules:
   function summarize(result) { const s = JSON.stringify(result); return s.length > 220 ? s.slice(0, 220) + '…' : s; }
   function traceChip(container, name, args, result) {
     const d = document.createElement('details'); d.className = 'trace' + (result && result.error ? ' err' : '');
-    d.innerHTML = `<summary>🔎 ${esc(name)}(${esc(Object.entries(args || {}).map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : v}`).join(', ').slice(0, 120))})</summary><pre>${esc(JSON.stringify(result, null, 1).slice(0, 4000))}</pre>`;
+    d.innerHTML = `<summary>${esc(name)}(${esc(Object.entries(args || {}).map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : v}`).join(', ').slice(0, 110))})</summary><pre>${esc(JSON.stringify(result, null, 1).slice(0, 4000))}</pre>`;
     container.appendChild(d);
   }
   function proposalCard(id, container) {
     const p = pending[id]; if (!p) return;
     const a = p.args; let body = '';
-    if (p.kind === 'task') body = `<b>New task:</b> ${esc(a.title)}<br><span class="muted">Owner:</span> ${esc(a.owner_name || 'unassigned')} · <span class="muted">Campaign:</span> ${esc(a.campaign ? E.campaignName(S.C, [...E.resolveCampaigns(S.C, a.campaign)][0]) : '—')} · <span class="muted">Due:</span> ${esc(a.due_date || '—')} · ${esc(a.priority || 'P2')}<br><span class="muted">Why:</span> ${esc(a.rationale || '')}`;
+    if (p.kind === 'task') body = `<b>New task</b><br> ${esc(a.title)}<br><span class="muted">Owner:</span> ${esc(a.owner_name || 'unassigned')} · <span class="muted">Campaign:</span> ${esc(a.campaign ? E.campaignName(S.C, [...E.resolveCampaigns(S.C, a.campaign)][0]) : '—')} · <span class="muted">Due:</span> ${esc(a.due_date || '—')} · ${esc(a.priority || 'P2')}<br><span class="muted">Why:</span> ${esc(a.rationale || '')}`;
     if (p.kind === 'task_update') body = `<b>Update task ${esc(a.task_id)}</b> "${esc(p.before.title)}"<br>${['status', 'owner_name', 'due_date', 'priority'].filter((k) => a[k]).map((k) => `${k}: ${esc(p.before[k])} → <b>${esc(a[k])}</b>`).join('<br>')}<br><span class="muted">Why:</span> ${esc(a.reason)}`;
     if (p.kind === 'campaign') body = `<b>Change campaign ${esc(p.before.name)}</b><br>${a.status ? `status: ${esc(p.before.status)} → <b>${esc(a.status)}</b><br>` : ''}${a.planned_budget_inr !== undefined && a.planned_budget_inr !== null ? `planned budget: ${esc(p.before.planned_budget_inr ?? '—')} → <b>₹${esc(a.planned_budget_inr)}</b><br>` : ''}${a.owner_name ? `owner: ${esc(p.before.owner)} → <b>${esc(a.owner_name)}</b><br>` : ''}<span class="muted">Why:</span> ${esc(a.reason)}`;
-    const card = document.createElement('div'); card.className = 'pcard'; (container || $('#cp-log')).appendChild(card); card.innerHTML = (`<div class="proposal"><div class="ptitle">Proposed action · needs your confirmation</div>${body}<div class="pbtn"><button class="btn primary" data-act="ok">Confirm</button><button class="btn" data-act="no">Reject</button></div></div>`);
+    const card = document.createElement('div'); card.className = 'pcard'; (container || $('#cp-log')).appendChild(card); card.innerHTML = (`<div class="proposal"><div class="ptitle">Draft · needs your OK</div>${body}<div class="pbtn"><button class="btn primary" data-act="ok">Confirm</button><button class="btn" data-act="no">Reject</button></div></div>`);
     card.querySelector('[data-act=ok]').onclick = () => decide(id, true, card);
     card.querySelector('[data-act=no]').onclick = () => decide(id, false, card);
   }
@@ -161,7 +162,7 @@ Rules:
       else if (p.kind === 'task_update') { const a = p.args; const patch = {}; ['status', 'owner_name', 'due_date', 'priority'].forEach((k) => { if (a[k]) patch[k] = a[k]; }); S.updateTask(a.task_id, patch, 'copilot'); note = `User CONFIRMED proposal ${id}: task ${a.task_id} updated.`; }
       else if (p.kind === 'campaign') { const a = p.args; const patch = {}; if (a.status) patch.status = a.status; if (a.planned_budget_inr !== undefined && a.planned_budget_inr !== null) patch.planned_budget_inr = a.planned_budget_inr; if (a.owner_name) { const own = ownerByName(a.owner_name); if (own) Object.assign(patch, own); } S.updateCampaign(a.campaign_id, patch, 'copilot'); note = `User CONFIRMED proposal ${id}: campaign ${a.campaign_id} updated (${JSON.stringify(patch)}).`; }
     } catch (e) { note = `Proposal ${id} failed: ${e.message}`; }
-    card.querySelector('.pbtn').innerHTML = `<span class="${ok ? 'ok' : 'muted'}">${esc(note.replace(/^User /, ''))}</span>`;
+    card.querySelector('.pbtn').innerHTML = `<span class="${ok ? 'ok' : 'muted'} small">${ok ? '✓ Done. ' : 'Rejected. '}${esc(note.replace(/^User (CONFIRMED|REJECTED) proposal P\d+:?\s*/, '').replace(/\.$/, ''))}</span>`;
     convo.push({ role: 'user', parts: [{ text: `[app note] ${note}` }] });
   }
 
@@ -169,7 +170,7 @@ Rules:
     try { const r = await fetch('api/chat', { method: 'GET' }); status = r.ok ? await r.json() : { configured: false, error: `HTTP ${r.status}` }; }
     catch (e) { status = { configured: false, error: 'API not reachable (open the deployed site, not the file).' }; }
     const el = $('#cp-status');
-    if (el) el.innerHTML = status.configured ? '<span class="dot ok"></span> Gemini connected' : `<span class="dot bad"></span> AI offline — ${esc(status.error || 'GEMINI_API_KEY not set on server')}`;
+    if (el) el.innerHTML = status.configured ? '<span class="dot ok"></span>Live data · Gemini Flash-Lite · tools run in your browser' : `<span class="dot bad"></span>Offline: ${esc(status.error || 'GEMINI_API_KEY is not set on the server')}`;
   }
 
   async function ask(text) {
@@ -180,7 +181,7 @@ Rules:
     else if (convo.length) sent = `${text}\n\n[app note] Re-run the relevant tools for this question; do not reuse numbers from earlier turns.`;
     lastRev = rev;
     convo.push({ role: 'user', parts: [{ text: sent }] });
-    const box = addMsg('bot', '<div class="traces"></div><div class="thinking">Analysing…</div>');
+    const box = addMsg('bot', '<div class="traces"></div><div class="thinking">Working through the numbers</div>');
     const traces = box.querySelector('.traces');
     try {
       for (let step = 0; step < 10; step++) {
@@ -191,10 +192,10 @@ Rules:
           if (j.attempts && j.attempts.length) console.info('[copilot] model attempts', j.attempts);
           if (resp.ok) break;
           if (![429, 500, 502, 503, 504].includes(resp.status) || attempt === 1) throw new Error(j.error || `HTTP ${resp.status}`);
-          const th = box.querySelector('.thinking'); if (th) th.textContent = 'AI service busy — retrying…';
+          const th = box.querySelector('.thinking'); if (th) th.textContent = 'Gemini is busy, retrying';
           await new Promise((r) => setTimeout(r, 2500));
         }
-        const th0 = box.querySelector('.thinking'); if (th0) th0.textContent = 'Analysing…';
+        const th0 = box.querySelector('.thinking'); if (th0) th0.textContent = 'Working through the numbers';
         const content = j.content; if (!content.role) content.role = 'model';
         convo.push(content);
         const calls = (content.parts || []).filter((p) => p.functionCall);
@@ -202,7 +203,7 @@ Rules:
           const txt = (content.parts || []).filter((p) => p.text && !p.thought).map((p) => p.text).join('\n').trim();
           box.querySelector('.thinking').remove();
           const div = document.createElement('div'); div.className = 'answer'; div.innerHTML = md(txt || '(no answer)'); box.appendChild(div);
-          const meta = document.createElement('div'); meta.className = 'meta'; meta.textContent = `${j.model} · ${traces.children.length} tool call(s) · as-of ${S.asOf()}`; box.appendChild(meta);
+          const meta = document.createElement('div'); meta.className = 'meta'; meta.textContent = `${traces.querySelectorAll('details').length} calculations · as of ${S.asOf()} · ${j.model}`; box.appendChild(meta);
           break;
         }
         const responses = [];
@@ -235,19 +236,18 @@ Rules:
   }
 
   const SUGGESTIONS = [
-    'How are we tracking against our targets, and what is the single biggest gap?',
-    'Which campaign has the worst bottleneck, at which stage, and why?',
-    'What should we scale, change or stop? Then create tasks for the top two actions.',
-    'If we move ₹20,000 from Paid Social to Student Referrals, what happens to verified visitors?',
-    'Which colleges sent the most attendees?',
-    'Compare 12 vs 13 April: how many verified visitors came on both days?',
+    'Where are we against the goals, and what is the biggest gap?',
+    'What should we scale, change or cut? Create tasks for the top two.',
+    'Which campaign loses the most people, and at which step?',
+    'If we move ₹20,000 from Paid Social to Student Referrals, what happens?',
+    'Which colleges sent the most people?',
   ];
   function mount() {
     const el = document.getElementById('copilot');
-    el.innerHTML = `<div class="cp-head"><div><b>Growth Copilot</b><div id="cp-status" class="muted small">checking…</div></div><div><button class="btn ghost small" id="cp-new" title="Start a new conversation">New chat</button><button class="btn ghost small" id="cp-close">✕</button></div></div>
-      <div id="cp-log"><div class="msg bot intro"><p>I answer from your <b>live campaign data</b> (as-of date in the header). Every number comes from a tool call you can expand. I can propose tasks and campaign changes — nothing changes until you confirm.</p><div class="sugg">${SUGGESTIONS.map((s) => `<button class="chip">${esc(s)}</button>`).join('')}</div></div></div>
-      <form id="cp-form"><textarea id="cp-in" rows="2" placeholder="Ask about performance, bottlenecks, budget, tasks…"></textarea><button class="btn primary" id="cp-send">Send</button></form>`;
-    el.querySelectorAll('.sugg .chip').forEach((b) => { b.onclick = () => ask(b.textContent); });
+    el.innerHTML = `<div class="cp-head"><div><div class="h">Analyst</div><div class="s" id="cp-status">checking the connection…</div></div><div><button class="btn ghost small" id="cp-new" title="Start a new conversation">New thread</button><button class="btn ghost small" id="cp-close" title="Close (Esc)">✕</button></div></div>
+      <div id="cp-log"><div class="msg bot intro"><p>Ask anything about the campaign. I answer from the live numbers in this app, as of the date in the header. Every figure comes from a calculation you can open (the <span class="mono" style="color:var(--accent)">ƒ</span> lines), and I'll say so when the data can't answer.</p><p class="muted small">I can also draft tasks and campaign changes. Nothing is saved until you confirm.</p><div class="sugg">${SUGGESTIONS.map((q) => `<button class="chip-q">${esc(q)}</button>`).join('')}</div></div></div>
+      <form id="cp-form"><textarea id="cp-in" rows="2" placeholder="e.g. Which campaign should we cut first, and what happens to turnout?"></textarea><button class="btn primary" id="cp-send">Send</button></form>`;
+    el.querySelectorAll('.sugg .chip-q').forEach((b) => { b.onclick = () => ask(b.textContent); });
     $('#cp-form').onsubmit = (e) => { e.preventDefault(); const v = $('#cp-in').value; $('#cp-in').value = ''; ask(v); };
     $('#cp-in').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#cp-form').requestSubmit(); } });
     $('#cp-close').onclick = () => document.body.classList.remove('cp-open');

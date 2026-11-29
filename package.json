@@ -1,0 +1,12 @@
+{
+  "name": "risa-growth-center",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CampusFest Growth Center: attendee-growth analytics dashboard, campaign/task manager and Gemini AI copilot",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node tools/test-engine.cjs"
+  }
+}

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CampusFest Growth Center — Attendee Growth</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230b5fff'/><path d='M8 22l6-7 4 4 6-9' stroke='white' stroke-width='3' fill='none' stroke-linecap='round'/></svg>">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="app">
+  <nav class="side">
+    <div class="logo">CampusFest Growth Center<small>Attendee growth · command center</small></div>
+    <div class="grp">Measure</div>
+    <a href="#overview" data-page="overview">📊 Overview</a>
+    <a href="#campaigns" data-page="campaigns">📣 Campaigns</a>
+    <div class="grp">Diagnose &amp; decide</div>
+    <a href="#diagnose" data-page="diagnose">🩺 Diagnose</a>
+    <a href="#decide" data-page="decide">🎯 Decide</a>
+    <div class="grp">Execute</div>
+    <a href="#execute" data-page="execute">✅ Tasks &amp; campaigns</a>
+    <a href="#data" data-page="data">🗂️ Data</a>
+    <div class="grp">Strategy</div>
+    <a href="#plan" data-page="plan">🚀 Pune 2027 plan</a>
+    <div class="foot" id="savestate">Loading…</div>
+  </nav>
+  <main>
+    <header class="top">
+      <h1 id="page-title">Overview</h1>
+      <span class="pill" id="phase-pill">…</span>
+      <span class="sp"></span>
+      <label class="small muted">As-of date (end of day IST)
+        <input type="date" id="asof">
+      </label>
+      <button class="btn small" id="asof-latest" title="Jump to the latest data date">Latest</button>
+      <button class="btn primary" id="open-cp">✨ Ask Copilot</button>
+    </header>
+    <div id="page"><div class="loader">Loading dataset…</div></div>
+  </main>
+</div>
+<button class="btn primary" id="cp-fab">✨ Copilot</button>
+<aside id="copilot"></aside>
+<script src="vendor/chart.umd.min.js"></script>
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/store.js"></script>
+<script src="js/plan.js"></script>
+<script src="js/copilot.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

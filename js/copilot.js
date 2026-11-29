@@ -1,0 +1,244 @@
+/* Embedded AI Growth Analyst & Copilot.
+ * Gemini (via /api/chat) plans and explains; every number comes from tools that run HERE, in the browser,
+ * against the current working data (so edits/imports are reflected immediately). Write actions are only
+ * proposed by the model and executed after the user clicks Confirm. */
+(function () {
+  'use strict';
+  const E = window.GCEngine, S = window.GCStore;
+  const T = { O: 'OBJECT', S: 'STRING', N: 'NUMBER', I: 'INTEGER', B: 'BOOLEAN', A: 'ARRAY' };
+  const asOfP = { as_of_date: { type: T.S, description: 'YYYY-MM-DD snapshot (end of day IST). Omit to use the app\'s selected as-of date.' } };
+  const campP = { campaign: { type: T.S, description: 'Campaign id (C01) or name; "unattributed" for walk-ins. Omit for all.' } };
+
+  const TOOLS = [
+    { name: 'get_overview', description: 'Headline KPIs vs the target version in effect (identified people, registrations, unique verified external visitors, spend vs budget), phase, full funnel and data-quality summary.', parameters: { type: T.O, properties: { ...asOfP } } },
+    { name: 'get_funnel', description: 'Full funnel for all campaigns or one campaign: anonymous platform counts, spend, identified leads, engaged, registered, latest status mix, verified visitors, walk-ins, rates and unit costs. Use from_date for a period (flow) view.', parameters: { type: T.O, properties: { ...asOfP, ...campP, from_date: { type: T.S, description: 'Optional window start YYYY-MM-DD' } } } },
+    { name: 'get_campaign_metrics', description: 'One row per campaign with spend, leads, registrations, confirmed, verified visitors, conversion rates, CPL / cost per registration / cost per confirmed / cost per verified visitor, shares. Use from_date for period metrics.', parameters: { type: T.O, properties: { ...asOfP, from_date: { type: T.S, description: 'Optional window start YYYY-MM-DD' } } } },
+    { name: 'get_trend', description: 'Time series of one metric by day or week.', parameters: { type: T.O, properties: { metric: { type: T.S, enum: E.SERIES_METRICS }, ...campP, from_date: { type: T.S }, to_date: { type: T.S }, granularity: { type: T.S, enum: ['day', 'week'] }, ...asOfP }, required: ['metric'] } },
+    { name: 'diagnose_performance', description: 'Stage-by-stage conversion per campaign vs blended, bottleneck stage per campaign, week-over-week changes (last 7 vs previous 7 days) and risk flags.', parameters: { type: T.O, properties: { ...asOfP } } },
+    { name: 'get_recommendations', description: 'Rule-based SCALE / CHANGE / STOP / HOLD call per campaign with the thresholds used (configured in the app).', parameters: { type: T.O, properties: { ...asOfP } } },
+    { name: 'get_budget_status', description: 'Approved budget in effect, spend, remaining, pacing vs time elapsed, credits, per-campaign spend vs planned budget.', parameters: { type: T.O, properties: { ...asOfP } } },
+    { name: 'get_projection', description: 'Pre-event projection of registrations and verified visitors from the 14-day run-rate (uses editable show-up assumption); post-event returns actuals.', parameters: { type: T.O, properties: { ...asOfP, show_up_assumption: { type: T.N, description: '0-1, optional override' } } } },
+    { name: 'simulate_budget_shift', description: 'What-if: move budget between campaigns; estimates outcome change with a diminishing-returns model calibrated on each campaign\'s actuals. Output is a model estimate, not data.', parameters: { type: T.O, properties: { moves: { type: T.A, items: { type: T.O, properties: { from_campaign: { type: T.S }, to_campaign: { type: T.S }, amount_inr: { type: T.N } }, required: ['amount_inr'] } }, elasticity: { type: T.N, description: 'default 0.25' }, ...asOfP }, required: ['moves'] } },
+    { name: 'query_data', description: 'Flexible count / distinct / sum / avg / min / max with filters and group-by over cleaned tables (duplicates removed, as-of filtered). Tables: people, interactions, registrations (has latest_status as of date), registration_history, checkins (has person_type, result, verification, source, date, hour), daily_marketing (has week, month), campaigns, targets, tasks. Use for any question the other tools do not cover.', parameters: { type: T.O, properties: { table: { type: T.S, enum: Object.keys(E.VIEWS) }, filters: { type: T.A, items: { type: T.O, properties: { field: { type: T.S }, op: { type: T.S, enum: ['=', '!=', '>', '>=', '<', '<=', 'in', 'contains', 'is_null', 'not_null'] }, value: { type: T.S, description: 'Comparison value; numbers as digits; for "in" use comma-separated values' } }, required: ['field', 'op'] } }, group_by: { type: T.A, items: { type: T.S } }, measure: { type: T.S, enum: ['count', 'count_distinct', 'sum', 'avg', 'min', 'max'] }, measure_field: { type: T.S }, sort: { type: T.S, enum: ['desc', 'asc', 'key'] }, limit: { type: T.I }, return_rows: { type: T.B, description: 'include up to 25 sample rows' }, ...asOfP }, required: ['table'] } },
+    { name: 'calculate', description: 'Exact arithmetic on numbers you already obtained from tools (e.g. "(2200-2050)/2200*100"). Always use this instead of mental math.', parameters: { type: T.O, properties: { expression: { type: T.S } }, required: ['expression'] } },
+    { name: 'list_campaigns', description: 'Campaign records: id, name, channel, audience, owner, status, planned budget, planned dates, notes; plus the list of known owners.', parameters: { type: T.O, properties: {} } },
+    { name: 'list_tasks', description: 'Execution tasks with owner, campaign, due date, status, priority, overdue flag (relative to the as-of date).', parameters: { type: T.O, properties: { status: { type: T.S, enum: ['todo', 'doing', 'blocked', 'done'] }, owner: { type: T.S }, ...campP, overdue_only: { type: T.B } } } },
+    { name: 'propose_task', description: 'Propose a new trackable task. It is NOT created until the user clicks Confirm in the chat. Use after giving a recommendation the user wants to act on.', parameters: { type: T.O, properties: { title: { type: T.S }, description: { type: T.S }, owner_name: { type: T.S }, ...campP, due_date: { type: T.S, description: 'YYYY-MM-DD' }, priority: { type: T.S, enum: ['P1', 'P2', 'P3'] }, rationale: { type: T.S, description: 'data evidence behind the task' } }, required: ['title', 'rationale'] } },
+    { name: 'propose_task_update', description: 'Propose changing an existing task (status, owner, due date, priority). Applied only after user confirmation.', parameters: { type: T.O, properties: { task_id: { type: T.S }, status: { type: T.S, enum: ['todo', 'doing', 'blocked', 'done'] }, owner_name: { type: T.S }, due_date: { type: T.S }, priority: { type: T.S, enum: ['P1', 'P2', 'P3'] }, reason: { type: T.S } }, required: ['task_id', 'reason'] } },
+    { name: 'propose_campaign_change', description: 'Propose changing a campaign\'s status (active/paused/stopped), planned budget or owner. Applied only after user confirmation.', parameters: { type: T.O, properties: { ...campP, status: { type: T.S, enum: ['active', 'paused', 'stopped'] }, planned_budget_inr: { type: T.N }, owner_name: { type: T.S }, reason: { type: T.S } }, required: ['campaign', 'reason'] } },
+    { name: 'get_data_dictionary', description: 'Tables, metric definitions, attribution rules and what the data does NOT contain. Use when unsure whether data can answer a question.', parameters: { type: T.O, properties: {} } },
+    { name: 'get_pune_plan', description: 'The Pune 2027 festival growth plan model (floor / base / stretch verified attendees, budget by bet, assumptions), calibrated live on current per-campaign actuals.', parameters: { type: T.O, properties: { budget_inr: { type: T.N, description: 'optional total marketing budget, default 1000000' } } } },
+  ];
+
+  const pending = {}; let pseq = 0;
+  const asOfOf = (a) => (a && a.as_of_date) || S.asOf();
+  function ownerByName(name) { if (!name) return null; const C = S.C; const hit = Object.entries(C.owners).find(([, n]) => n.toLowerCase() === String(name).toLowerCase()) || Object.entries(C.owners).find(([, n]) => n.toLowerCase().includes(String(name).toLowerCase())); return hit ? { owner_id: hit[0], owner_name: hit[1] } : null; }
+
+  function exec(name, a = {}) {
+    const db = S.db; const th = S.settings.thresholds;
+    switch (name) {
+      case 'get_overview': { const o = E.overview(db, { asOf: asOfOf(a) }); return o; }
+      case 'get_funnel': return E.funnel(db, { asOf: asOfOf(a), campaign: a.campaign, from: a.from_date });
+      case 'get_campaign_metrics': return E.campaignMetrics(db, { asOf: asOfOf(a), from: a.from_date });
+      case 'get_trend': { const r = E.series(db, { metric: a.metric, campaign: a.campaign, from: a.from_date, to: a.to_date, granularity: a.granularity, asOf: asOfOf(a) }); if (r.points.length > 60) { r.points = r.points.filter((p) => p.value !== 0).slice(-60); r.note = (r.note || '') + ' Zero-value days omitted; showing the last 60 non-zero periods.'; } return r; }
+      case 'diagnose_performance': return E.diagnose(db, { asOf: asOfOf(a), thresholds: th });
+      case 'get_recommendations': return E.recommend(db, { asOf: asOfOf(a), thresholds: th });
+      case 'get_budget_status': return E.budget(db, { asOf: asOfOf(a) });
+      case 'get_projection': return E.projection(db, { asOf: asOfOf(a), show_up_assumption: a.show_up_assumption ?? S.settings.show_up_assumption, walk_in_assumption: S.settings.walk_in_assumption });
+      case 'simulate_budget_shift': return E.scenario(db, { asOf: asOfOf(a), moves: a.moves, elasticity: a.elasticity ?? S.settings.elasticity });
+      case 'query_data': {
+        const filters = (a.filters || []).map((f) => { let v = f.value; if (['>', '>=', '<', '<='].includes(f.op) && v !== undefined && v !== '' && !isNaN(Number(v)) && !/^\d{4}-\d{2}/.test(v)) v = Number(v); return { field: f.field, op: f.op, value: v }; });
+        return E.query(db, { table: a.table, filters, group_by: a.group_by, measure: a.measure, measure_field: a.measure_field, sort: a.sort, limit: a.limit, return_rows: a.return_rows, as_of: asOfOf(a) });
+      }
+      case 'calculate': return { expression: a.expression, result: calc(a.expression) };
+      case 'list_campaigns': return { campaigns: S.C.campaigns.map((c) => ({ campaign_id: c.campaign_id, campaign_name: c.campaign_name, channel: c.channel, target_audience: c.target_audience, owner: c.owner_name, status: c.status || 'active', planned_budget_inr: c.planned_budget_inr ?? null, planned_start: c.planned_start_at, planned_end: c.planned_end_at, notes: c.notes || null })), owners: S.C.owners };
+      case 'list_tasks': {
+        let ts = (db.tasks || []).slice(); const asOf = S.asOf();
+        if (a.status) ts = ts.filter((t) => t.status === a.status);
+        if (a.owner) ts = ts.filter((t) => (t.owner_name || '').toLowerCase().includes(String(a.owner).toLowerCase()));
+        if (a.campaign) { const set = E.resolveCampaigns(S.C, a.campaign); ts = ts.filter((t) => set.has(t.campaign_id || null)); }
+        ts = ts.map((t) => ({ ...t, campaign_name: t.campaign_id ? E.campaignName(S.C, t.campaign_id) : null, overdue: !!(t.due_date && t.status !== 'done' && t.due_date < asOf) }));
+        if (a.overdue_only) ts = ts.filter((t) => t.overdue);
+        return { as_of: asOf, count: ts.length, tasks: ts.slice(0, 40) };
+      }
+      case 'propose_task': {
+        if (a.campaign) E.resolveCampaigns(S.C, a.campaign); // validate
+        const own = a.owner_name ? ownerByName(a.owner_name) : null;
+        const id = 'P' + (++pseq); pending[id] = { kind: 'task', args: { ...a, owner_name: own ? own.owner_name : a.owner_name || null } };
+        return { status: 'awaiting_user_confirmation', proposal_id: id, note: 'Shown to the user with Confirm / Reject buttons. Do not claim it was created.', owner_matched: own ? own.owner_name : (a.owner_name ? 'no known owner matched; will be stored as typed' : 'unassigned') };
+      }
+      case 'propose_task_update': {
+        const t = (db.tasks || []).find((x) => x.task_id === a.task_id); if (!t) throw new Error('No task with id ' + a.task_id);
+        const id = 'P' + (++pseq); pending[id] = { kind: 'task_update', args: a, before: { status: t.status, owner_name: t.owner_name, due_date: t.due_date, priority: t.priority, title: t.title } };
+        return { status: 'awaiting_user_confirmation', proposal_id: id };
+      }
+      case 'propose_campaign_change': {
+        const set = E.resolveCampaigns(S.C, a.campaign); const cid = [...set][0]; const c = S.C.campaignById[cid];
+        const id = 'P' + (++pseq); pending[id] = { kind: 'campaign', args: { ...a, campaign_id: cid }, before: { status: c.status || 'active', planned_budget_inr: c.planned_budget_inr ?? null, owner: c.owner_name, name: c.campaign_name } };
+        return { status: 'awaiting_user_confirmation', proposal_id: id };
+      }
+      case 'get_data_dictionary': return Object.assign({}, E.DATA_DICTIONARY, { campaigns: S.C.campaigns.map((c) => `${c.campaign_id} ${c.campaign_name}`), date_range: [S.C.historyStart, S.C.defaultAsOf], event: [S.C.ev.event_starts_at, S.C.ev.event_ends_at] });
+      case 'get_pune_plan': return window.GCPlan ? window.GCPlan.summary(a.budget_inr || 1000000) : { error: 'plan model unavailable' };
+      default: throw new Error('Unknown tool ' + name);
+    }
+  }
+
+  /** Safe arithmetic: numbers, + - * / ^ % ( ) and min/max/round/abs/sqrt. */
+  function calc(expr) {
+    const src = String(expr).replace(/,/g, '').replace(/×/g, '*').replace(/÷/g, '/').replace(/₹/g, '');
+    if (!/^[\d\s.+\-*/%^()a-z]*$/i.test(src)) throw new Error('Only numbers and + - * / ^ % ( ) min max round abs sqrt are allowed');
+    const words = (src.match(/[a-z]+/gi) || []).filter((w) => !['min', 'max', 'round', 'abs', 'sqrt'].includes(w.toLowerCase()));
+    if (words.length) throw new Error('Unknown identifier: ' + words[0]);
+    // eslint-disable-next-line no-new-func
+    const v = Function('min', 'max', 'round', 'abs', 'sqrt', '"use strict"; return (' + src.replace(/\^/g, '**') + ');')(Math.min, Math.max, (x, d = 0) => Math.round(x * 10 ** d) / 10 ** d, Math.abs, Math.sqrt);
+    if (typeof v !== 'number' || !isFinite(v)) throw new Error('Result is not a finite number');
+    return Math.round(v * 1e6) / 1e6;
+  }
+
+  function systemPrompt() {
+    const C = S.C; const asOf = S.asOf(); const t = E.targetsAsOf(S.db, asOf);
+    return `You are the embedded Growth Analyst & Copilot inside "CampusFest Growth Center", a command center for an attendee-growth campaign (challenge: maximise unique verified external attendees).
+Context right now:
+- Dataset: ${S.db.meta && S.db.meta.source} — event "${C.ev.event_name}" ${C.ev.event_starts_at} → ${C.ev.event_ends_at} (IST). History ${C.historyStart} → ${C.defaultAsOf}.
+- The user's selected as-of date is ${asOf} (end of day IST). Use it unless the user names another date. Target version in effect: ${t ? `${t.target_version} (identified ${t.identified_external_people_goal}, registrations ${t.registration_goal}, unique verified visitors ${t.unique_external_visitors_goal}, budget ₹${t.marketing_budget_inr})` : 'none yet'}.
+- Campaigns: ${C.campaigns.map((c) => `${c.campaign_id} ${c.campaign_name} [${c.status || 'active'}, owner ${c.owner_name}]`).join('; ')}.
+- Owners: ${Object.values(C.owners).join(', ')}.
+Rules:
+1. Every number you state must come from a tool result in this conversation. Never estimate from general knowledge. Use 'calculate' for any arithmetic (differences, %, ratios, sums) — do not do mental math.
+2. Data can change at any time (users edit/import data). Re-run tools for each new question instead of reusing old numbers.
+3. Separate EVIDENCE (observed data) from ASSUMPTIONS/MODEL ESTIMATES (projection, simulate_budget_shift, get_pune_plan, editable thresholds). Label them explicitly.
+4. If the data cannot answer (e.g. demographics, college names, revenue/ticket price, satisfaction, reasons for no-shows, unique reach, creative-level data) say so plainly, name what is missing, and offer the closest answer the data does support. Check get_data_dictionary when unsure. Never invent fields or values.
+5. Attribution: leads = first-touch campaign; registrations = acquisition campaign; visitors = check-in campaign (empty = walk-in). Visitors = distinct external people with admitted+verified check-ins. Reach/impressions are not unique people.
+6. When diagnosing, name the stage and the size of the gap vs blended; when recommending, say SCALE / CHANGE / STOP with the threshold and the evidence, plus the trade-off or risk.
+7. Actions: you cannot change data directly. Use propose_task / propose_task_update / propose_campaign_change; the user must click Confirm. After proposing, tell the user to confirm in the card. Only say something was created/changed if a later message says the user confirmed it.
+8. Style: concise, decision-oriented. Lead with the answer, then 2-5 bullets of evidence (with numbers and dates), then the recommended next step. Use INR (₹) and Indian digit grouping where natural. Use small markdown tables when comparing campaigns. Mention the as-of date for snapshot numbers.`;
+  }
+
+  // ---------------- UI ----------------
+  let convo = []; let busy = false; let status = { configured: null };
+  const $ = (s) => document.querySelector(s);
+  function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+  function md(text) {
+    const lines = esc(text).split('\n'); let html = ''; let inList = false; let tbl = [];
+    const inline = (s) => s.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>');
+    const flushTbl = () => { if (!tbl.length) return; const rows = tbl.filter((r) => !/^\|?\s*:?-{2,}/.test(r.replace(/\|/g, '').trim() ? r : '---') || !/^[\s|:-]+$/.test(r)); html += '<table class="mdt">' + rows.map((r, i) => '<tr>' + r.replace(/^\||\|$/g, '').split('|').map((c) => (i === 0 ? `<th>${inline(c.trim())}</th>` : `<td>${inline(c.trim())}</td>`)).join('') + '</tr>').join('') + '</table>'; tbl = []; };
+    for (const l of lines) {
+      if (/^\s*\|.*\|\s*$/.test(l)) { if (inList) { html += '</ul>'; inList = false; } if (!/^[\s|:-]+$/.test(l)) tbl.push(l.trim()); continue; } else flushTbl();
+      const m = l.match(/^\s*(?:[-*•]|\d+\.)\s+(.*)$/);
+      if (m) { if (!inList) { html += '<ul>'; inList = true; } html += `<li>${inline(m[1])}</li>`; continue; }
+      if (inList) { html += '</ul>'; inList = false; }
+      const h = l.match(/^#{1,4}\s+(.*)$/); if (h) { html += `<div class="mdh">${inline(h[1])}</div>`; continue; }
+      if (l.trim()) html += `<p>${inline(l)}</p>`;
+    }
+    flushTbl(); if (inList) html += '</ul>';
+    return html;
+  }
+  function addMsg(role, html, cls = '') { const d = document.createElement('div'); d.className = `msg ${role} ${cls}`; d.innerHTML = html; $('#cp-log').appendChild(d); $('#cp-log').scrollTop = 1e9; return d; }
+  function summarize(result) { const s = JSON.stringify(result); return s.length > 220 ? s.slice(0, 220) + '…' : s; }
+  function traceChip(container, name, args, result) {
+    const d = document.createElement('details'); d.className = 'trace' + (result && result.error ? ' err' : '');
+    d.innerHTML = `<summary>🔎 ${esc(name)}(${esc(Object.entries(args || {}).map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : v}`).join(', ').slice(0, 120))})</summary><pre>${esc(JSON.stringify(result, null, 1).slice(0, 4000))}</pre>`;
+    container.appendChild(d);
+  }
+  function proposalCard(id) {
+    const p = pending[id]; if (!p) return;
+    const a = p.args; let body = '';
+    if (p.kind === 'task') body = `<b>New task:</b> ${esc(a.title)}<br><span class="muted">Owner:</span> ${esc(a.owner_name || 'unassigned')} · <span class="muted">Campaign:</span> ${esc(a.campaign ? E.campaignName(S.C, [...E.resolveCampaigns(S.C, a.campaign)][0]) : '—')} · <span class="muted">Due:</span> ${esc(a.due_date || '—')} · ${esc(a.priority || 'P2')}<br><span class="muted">Why:</span> ${esc(a.rationale || '')}`;
+    if (p.kind === 'task_update') body = `<b>Update task ${esc(a.task_id)}</b> "${esc(p.before.title)}"<br>${['status', 'owner_name', 'due_date', 'priority'].filter((k) => a[k]).map((k) => `${k}: ${esc(p.before[k])} → <b>${esc(a[k])}</b>`).join('<br>')}<br><span class="muted">Why:</span> ${esc(a.reason)}`;
+    if (p.kind === 'campaign') body = `<b>Change campaign ${esc(p.before.name)}</b><br>${a.status ? `status: ${esc(p.before.status)} → <b>${esc(a.status)}</b><br>` : ''}${a.planned_budget_inr !== undefined && a.planned_budget_inr !== null ? `planned budget: ${esc(p.before.planned_budget_inr ?? '—')} → <b>₹${esc(a.planned_budget_inr)}</b><br>` : ''}${a.owner_name ? `owner: ${esc(p.before.owner)} → <b>${esc(a.owner_name)}</b><br>` : ''}<span class="muted">Why:</span> ${esc(a.reason)}`;
+    const card = addMsg('bot', `<div class="proposal"><div class="ptitle">Proposed action · needs your confirmation</div>${body}<div class="pbtn"><button class="btn primary" data-act="ok">Confirm</button><button class="btn" data-act="no">Reject</button></div></div>`);
+    card.querySelector('[data-act=ok]').onclick = () => decide(id, true, card);
+    card.querySelector('[data-act=no]').onclick = () => decide(id, false, card);
+  }
+  function decide(id, ok, card) {
+    const p = pending[id]; if (!p) return; delete pending[id];
+    let note;
+    try {
+      if (!ok) note = `User REJECTED proposal ${id}.`;
+      else if (p.kind === 'task') { const a = p.args; const own = ownerByName(a.owner_name); const t = S.addTask({ title: a.title, description: [a.description, a.rationale ? 'Evidence: ' + a.rationale : ''].filter(Boolean).join('\n'), owner_name: own ? own.owner_name : a.owner_name || null, campaign_id: a.campaign || null, due_date: a.due_date || null, priority: a.priority || 'P2' }, 'copilot'); note = `User CONFIRMED proposal ${id}: task ${t.task_id} created.`; }
+      else if (p.kind === 'task_update') { const a = p.args; const patch = {}; ['status', 'owner_name', 'due_date', 'priority'].forEach((k) => { if (a[k]) patch[k] = a[k]; }); S.updateTask(a.task_id, patch, 'copilot'); note = `User CONFIRMED proposal ${id}: task ${a.task_id} updated.`; }
+      else if (p.kind === 'campaign') { const a = p.args; const patch = {}; if (a.status) patch.status = a.status; if (a.planned_budget_inr !== undefined && a.planned_budget_inr !== null) patch.planned_budget_inr = a.planned_budget_inr; if (a.owner_name) { const own = ownerByName(a.owner_name); if (own) Object.assign(patch, own); } S.updateCampaign(a.campaign_id, patch, 'copilot'); note = `User CONFIRMED proposal ${id}: campaign ${a.campaign_id} updated (${JSON.stringify(patch)}).`; }
+    } catch (e) { note = `Proposal ${id} failed: ${e.message}`; }
+    card.querySelector('.pbtn').innerHTML = `<span class="${ok ? 'ok' : 'muted'}">${esc(note.replace(/^User /, ''))}</span>`;
+    convo.push({ role: 'user', parts: [{ text: `[app note] ${note}` }] });
+  }
+
+  async function checkStatus() {
+    try { const r = await fetch('api/chat', { method: 'GET' }); status = r.ok ? await r.json() : { configured: false, error: `HTTP ${r.status}` }; }
+    catch (e) { status = { configured: false, error: 'API not reachable (open the deployed site, not the file).' }; }
+    const el = $('#cp-status');
+    if (el) el.innerHTML = status.configured ? '<span class="dot ok"></span> Gemini connected' : `<span class="dot bad"></span> AI offline — ${esc(status.error || 'GEMINI_API_KEY not set on server')}`;
+  }
+
+  async function ask(text) {
+    if (busy || !text.trim()) return; busy = true; $('#cp-send').disabled = true;
+    addMsg('user', esc(text));
+    convo.push({ role: 'user', parts: [{ text }] });
+    const box = addMsg('bot', '<div class="traces"></div><div class="thinking">Analysing…</div>');
+    const traces = box.querySelector('.traces');
+    try {
+      for (let step = 0; step < 10; step++) {
+        const resp = await fetch('api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: trimmed(), systemInstruction: systemPrompt(), functionDeclarations: TOOLS }) });
+        const j = await resp.json().catch(() => ({ error: 'Bad JSON from server' }));
+        if (!resp.ok) throw new Error(j.error + (j.details ? ' — ' + j.details.join(' | ') : ''));
+        const content = j.content; if (!content.role) content.role = 'model';
+        convo.push(content);
+        const calls = (content.parts || []).filter((p) => p.functionCall);
+        if (!calls.length) {
+          const txt = (content.parts || []).filter((p) => p.text && !p.thought).map((p) => p.text).join('\n').trim();
+          box.querySelector('.thinking').remove();
+          const div = document.createElement('div'); div.className = 'answer'; div.innerHTML = md(txt || '(no answer)'); box.appendChild(div);
+          const meta = document.createElement('div'); meta.className = 'meta'; meta.textContent = `${j.model} · ${traces.children.length} tool call(s) · as-of ${S.asOf()}`; box.appendChild(meta);
+          break;
+        }
+        const responses = [];
+        for (const p of calls) {
+          const { name, args, id } = p.functionCall; let result;
+          try { result = exec(name, args || {}); } catch (e) { result = { error: e.message }; }
+          traceChip(traces, name, args, result);
+          let payload = result; const s = JSON.stringify(result); if (s.length > 14000) payload = { truncated: true, preview: s.slice(0, 14000) };
+          const fr = { name, response: { result: payload } }; if (id) fr.id = id;
+          responses.push({ functionResponse: fr });
+          if (result && result.status === 'awaiting_user_confirmation') setTimeout(() => proposalCard(result.proposal_id), 0);
+        }
+        convo.push({ role: 'user', parts: responses });
+        $('#cp-log').scrollTop = 1e9;
+        if (step === 9) { box.querySelector('.thinking').textContent = 'Stopped after 10 tool rounds — try a narrower question.'; }
+      }
+    } catch (e) {
+      const th = box.querySelector('.thinking'); if (th) th.remove();
+      const d = document.createElement('div'); d.className = 'answer err'; d.textContent = 'Copilot error: ' + e.message; box.appendChild(d);
+      // drop the dangling turn so the conversation stays valid
+      while (convo.length && convo[convo.length - 1].role !== 'user') convo.pop();
+      if (convo.length && convo[convo.length - 1].parts.some((p) => p.functionResponse)) convo.pop();
+    } finally { busy = false; $('#cp-send').disabled = false; $('#cp-log').scrollTop = 1e9; }
+  }
+  function trimmed() {
+    // keep the conversation small: last ~24 turns, never starting on a function response
+    let c = convo.slice(-24);
+    while (c.length && (c[0].role !== 'user' || c[0].parts.some((p) => p.functionResponse))) c = c.slice(1);
+    return c;
+  }
+
+  const SUGGESTIONS = [
+    'How are we tracking against our targets, and what is the single biggest gap?',
+    'Which campaign has the worst bottleneck, at which stage, and why?',
+    'What should we scale, change or stop? Then create tasks for the top two actions.',
+    'If we move ₹20,000 from Paid Social to Student Referrals, what happens to verified visitors?',
+    'Which colleges sent the most attendees?',
+    'Compare 12 vs 13 April: how many verified visitors came on both days?',
+  ];
+  function mount() {
+    const el = document.getElementById('copilot');
+    el.innerHTML = `<div class="cp-head"><div><b>Growth Copilot</b><div id="cp-status" class="muted small">checking…</div></div><div><button class="btn ghost small" id="cp-new" title="Start a new conversation">New chat</button><button class="btn ghost small" id="cp-close">✕</button></div></div>
+      <div id="cp-log"><div class="msg bot intro"><p>I answer from your <b>live campaign data</b> (as-of date in the header). Every number comes from a tool call you can expand. I can propose tasks and campaign changes — nothing changes until you confirm.</p><div class="sugg">${SUGGESTIONS.map((s) => `<button class="chip">${esc(s)}</button>`).join('')}</div></div></div>
+      <form id="cp-form"><textarea id="cp-in" rows="2" placeholder="Ask about performance, bottlenecks, budget, tasks…"></textarea><button class="btn primary" id="cp-send">Send</button></form>`;
+    el.querySelectorAll('.sugg .chip').forEach((b) => { b.onclick = () => ask(b.textContent); });
+    $('#cp-form').onsubmit = (e) => { e.preventDefault(); const v = $('#cp-in').value; $('#cp-in').value = ''; ask(v); };
+    $('#cp-in').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#cp-form').requestSubmit(); } });
+    $('#cp-close').onclick = () => document.body.classList.remove('cp-open');
+    $('#cp-new').onclick = () => { convo = []; $('#cp-log').querySelectorAll('.msg:not(.intro)').forEach((m) => m.remove()); };
+    checkStatus();
+  }
+  window.GCCopilot = { mount, ask, exec, TOOLS, calc, systemPrompt, open: (q) => { document.body.classList.add('cp-open'); if (q) ask(q); } };
+})();

@@ -180,9 +180,17 @@ Rules:
     const traces = box.querySelector('.traces');
     try {
       for (let step = 0; step < 10; step++) {
-        const resp = await fetch('api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: trimmed(), systemInstruction: systemPrompt(), functionDeclarations: TOOLS }) });
-        const j = await resp.json().catch(() => ({ error: 'Bad JSON from server' }));
-        if (!resp.ok) throw new Error(j.error + (j.details ? ' — ' + j.details.join(' | ') : ''));
+        let resp, j;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          resp = await fetch('api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: trimmed(), systemInstruction: systemPrompt(), functionDeclarations: TOOLS }) });
+          const raw = await resp.text(); try { j = JSON.parse(raw); } catch { j = { error: resp.status === 504 ? 'The AI request timed out' : `Unexpected server response (HTTP ${resp.status})` }; }
+          if (j.attempts && j.attempts.length) console.info('[copilot] model attempts', j.attempts);
+          if (resp.ok) break;
+          if (![429, 500, 502, 503, 504].includes(resp.status) || attempt === 1) throw new Error(j.error || `HTTP ${resp.status}`);
+          const th = box.querySelector('.thinking'); if (th) th.textContent = 'AI service busy — retrying…';
+          await new Promise((r) => setTimeout(r, 2500));
+        }
+        const th0 = box.querySelector('.thinking'); if (th0) th0.textContent = 'Analysing…';
         const content = j.content; if (!content.role) content.role = 'model';
         convo.push(content);
         const calls = (content.parts || []).filter((p) => p.functionCall);

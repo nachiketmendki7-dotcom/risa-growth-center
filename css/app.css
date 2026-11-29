@@ -50,3 +50,4 @@ details.trace{font-size:11px;background:#fff;border:1px solid var(--line);border
 .chart-box{position:relative;height:260px}.chart-box.tall{height:320px}
 .loader{padding:80px;text-align:center;color:var(--muted)}
 .assume{border-left:3px solid var(--warn);padding-left:8px}
+.pcard{margin:6px 0}

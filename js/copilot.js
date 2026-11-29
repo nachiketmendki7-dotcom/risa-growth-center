@@ -117,7 +117,7 @@ Rules:
   }
 
   // ---------------- UI ----------------
-  let convo = []; let busy = false; let status = { configured: null };
+  let convo = []; let busy = false; let status = { configured: null }; let lastRev = null;
   const $ = (s) => document.querySelector(s);
   function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
   function md(text) {
@@ -142,13 +142,13 @@ Rules:
     d.innerHTML = `<summary>🔎 ${esc(name)}(${esc(Object.entries(args || {}).map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : v}`).join(', ').slice(0, 120))})</summary><pre>${esc(JSON.stringify(result, null, 1).slice(0, 4000))}</pre>`;
     container.appendChild(d);
   }
-  function proposalCard(id) {
+  function proposalCard(id, container) {
     const p = pending[id]; if (!p) return;
     const a = p.args; let body = '';
     if (p.kind === 'task') body = `<b>New task:</b> ${esc(a.title)}<br><span class="muted">Owner:</span> ${esc(a.owner_name || 'unassigned')} · <span class="muted">Campaign:</span> ${esc(a.campaign ? E.campaignName(S.C, [...E.resolveCampaigns(S.C, a.campaign)][0]) : '—')} · <span class="muted">Due:</span> ${esc(a.due_date || '—')} · ${esc(a.priority || 'P2')}<br><span class="muted">Why:</span> ${esc(a.rationale || '')}`;
     if (p.kind === 'task_update') body = `<b>Update task ${esc(a.task_id)}</b> "${esc(p.before.title)}"<br>${['status', 'owner_name', 'due_date', 'priority'].filter((k) => a[k]).map((k) => `${k}: ${esc(p.before[k])} → <b>${esc(a[k])}</b>`).join('<br>')}<br><span class="muted">Why:</span> ${esc(a.reason)}`;
     if (p.kind === 'campaign') body = `<b>Change campaign ${esc(p.before.name)}</b><br>${a.status ? `status: ${esc(p.before.status)} → <b>${esc(a.status)}</b><br>` : ''}${a.planned_budget_inr !== undefined && a.planned_budget_inr !== null ? `planned budget: ${esc(p.before.planned_budget_inr ?? '—')} → <b>₹${esc(a.planned_budget_inr)}</b><br>` : ''}${a.owner_name ? `owner: ${esc(p.before.owner)} → <b>${esc(a.owner_name)}</b><br>` : ''}<span class="muted">Why:</span> ${esc(a.reason)}`;
-    const card = addMsg('bot', `<div class="proposal"><div class="ptitle">Proposed action · needs your confirmation</div>${body}<div class="pbtn"><button class="btn primary" data-act="ok">Confirm</button><button class="btn" data-act="no">Reject</button></div></div>`);
+    const card = document.createElement('div'); card.className = 'pcard'; (container || $('#cp-log')).appendChild(card); card.innerHTML = (`<div class="proposal"><div class="ptitle">Proposed action · needs your confirmation</div>${body}<div class="pbtn"><button class="btn primary" data-act="ok">Confirm</button><button class="btn" data-act="no">Reject</button></div></div>`);
     card.querySelector('[data-act=ok]').onclick = () => decide(id, true, card);
     card.querySelector('[data-act=no]').onclick = () => decide(id, false, card);
   }
@@ -175,7 +175,11 @@ Rules:
   async function ask(text) {
     if (busy || !text.trim()) return; busy = true; $('#cp-send').disabled = true;
     addMsg('user', esc(text));
-    convo.push({ role: 'user', parts: [{ text }] });
+    const rev = S.db.__rev; let sent = text;
+    if (lastRev !== null && rev !== lastRev) sent = `[app note] The working data or settings changed since your last answer (as-of now ${S.asOf()}); earlier tool results may be stale — re-run tools.\n\n${text}`;
+    else if (convo.length) sent = `${text}\n\n[app note] Re-run the relevant tools for this question; do not reuse numbers from earlier turns.`;
+    lastRev = rev;
+    convo.push({ role: 'user', parts: [{ text: sent }] });
     const box = addMsg('bot', '<div class="traces"></div><div class="thinking">Analysing…</div>');
     const traces = box.querySelector('.traces');
     try {
@@ -209,7 +213,7 @@ Rules:
           let payload = result; const s = JSON.stringify(result); if (s.length > 14000) payload = { truncated: true, preview: s.slice(0, 14000) };
           const fr = { name, response: { result: payload } }; if (id) fr.id = id;
           responses.push({ functionResponse: fr });
-          if (result && result.status === 'awaiting_user_confirmation') setTimeout(() => proposalCard(result.proposal_id), 0);
+          if (result && result.status === 'awaiting_user_confirmation') proposalCard(result.proposal_id, traces);
         }
         convo.push({ role: 'user', parts: responses });
         $('#cp-log').scrollTop = 1e9;
@@ -247,7 +251,7 @@ Rules:
     $('#cp-form').onsubmit = (e) => { e.preventDefault(); const v = $('#cp-in').value; $('#cp-in').value = ''; ask(v); };
     $('#cp-in').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#cp-form').requestSubmit(); } });
     $('#cp-close').onclick = () => document.body.classList.remove('cp-open');
-    $('#cp-new').onclick = () => { convo = []; $('#cp-log').querySelectorAll('.msg:not(.intro)').forEach((m) => m.remove()); };
+    $('#cp-new').onclick = () => { convo = []; lastRev = null; $('#cp-log').querySelectorAll('.msg:not(.intro)').forEach((m) => m.remove()); };
     checkStatus();
   }
   window.GCCopilot = { mount, ask, exec, TOOLS, calc, systemPrompt, open: (q) => { document.body.classList.add('cp-open'); if (q) ask(q); } };

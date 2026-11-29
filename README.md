@@ -259,9 +259,11 @@ I ran these on the deployed site with a fresh thread for each question. Two answ
 | What revenue did the festival make? Which colleges sent the most people? | Said the data has neither, and why. |
 | Which Pune bets passed their gates? | Squad captains scale, plus-one fix, paid kill, two waiting; it said the readings were simulated samples. |
 | If College Partnerships had Paid Social's show-up, how many fewer would have come? | Pulled the metrics, then `calculate(385 − 450 × 0.5)`: 160. |
-| Scale, change or cut, with tasks | Called recommendations and campaign metrics and drafted two tasks. Confirming one created "Stop Paid Social" for Arjun Verma. The first version of this reply only said "review the cards", so it now has to give the full answer as well. |
+| Scale, change or cut, with tasks | Drafted the cards, but the first replies only said "review the cards". Now a thin reply after drafts triggers one more round, and the answer reads: scale Student Referrals (₹69) and College Partnerships (₹81) against the ₹142 blended; stop Paid Social (₹274) and Creator Partners (₹337), both above 1.75× with 50% show-up. Confirming a card created "Stop Paid Social" for Arjun Verma on the board. |
+| Which campaign loses the most people, and where? | `diagnose_performance`: Paid Social, 128 people at registered → came, then 88 at lead → registered; Creator Partners 66 and 42. |
 | Follow-up: why Paid Social's show-up is worse | 50.0% vs 85.6%, a 35.6-point gap; it said the reasons for no-shows aren't in the data. |
 | After adding ₹10,000 to Referrals | Re-ran the tools: ₹105 a head against a new blended ₹148, still a scale call at 0.71×. |
+| Are we on track, as of 20 March 2025? | First answer skipped the projection. Now: 1,778 registered, projected 1,887 through the gates against 2,200 (−313, a projection at 69% show-up), ₹2,12,000 spent. |
 
 ## Run it yourself
 

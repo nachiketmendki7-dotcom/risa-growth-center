@@ -392,6 +392,15 @@
     return { metric, granularity: gran, from, to, campaign_filter: set ? [...set].map((id) => campaignName(C, id)) : 'all', total, points: pts, note: metric === 'verified_visitors' && gran === 'week' ? 'Weekly visitors are distinct per week.' : undefined };
   }
 
+  /** Compare one metric across two date ranges: totals, calendar-day averages and % change. */
+  function comparePeriods(db, opt = {}) {
+    const C = clean(db); const asOf = opt.asOf || C.defaultAsOf; const metric = opt.metric || 'new_registrations';
+    if (!opt.a_from || !opt.a_to || !opt.b_from || !opt.b_to) throw new Error('Give both periods: period_a_from, period_a_to, period_b_from, period_b_to (YYYY-MM-DD)');
+    const one = (from, to) => { const sr = series(db, { metric, campaign: opt.campaign, from, to, granularity: 'day', asOf }); const days = sr.points.length; const nz = sr.points.filter((x) => x.value).length; return { from, to: sr.to, calendar_days: days, days_with_activity: nz, total: sr.total, per_calendar_day: r2(div(sr.total, days), 2), per_active_day: r2(div(sr.total, nz), 2) }; };
+    const a = one(opt.a_from, opt.a_to), b = one(opt.b_from, opt.b_to);
+    return { as_of: asOf, metric, campaign_filter: opt.campaign || 'all', period_a: a, period_b: b, change_in_total: b.total - a.total, change_per_calendar_day_pct: a.per_calendar_day ? r2((b.per_calendar_day - a.per_calendar_day) / a.per_calendar_day, 4) : null, note: 'Averages are over calendar days in each period; nothing after the as-of date is counted. verified_visitors counts distinct people per day.' };
+  }
+
   function budget(db, opt = {}) {
     const C = clean(db); const asOf = opt.asOf || C.defaultAsOf; const t = targetsAsOf(db, asOf);
     const cm = campaignMetrics(db, { asOf });
@@ -613,6 +622,6 @@
     },
   };
 
-  const api = { SCHEMA, TABLE_LABELS, normalizeWorkbook, toNaiveIST, clean, funnel, overview, campaignMetrics, recommend, diagnose, series, SERIES_METRICS, budget, projection, scenario, query, runSql, VIEWS, weekday, dataQuality, targetsAsOf, DATA_DICTIONARY, DEFAULT_THRESHOLDS, addDays, daysBetween, weekStart, campaignName, resolveCampaigns, pct, r2 };
+  const api = { SCHEMA, TABLE_LABELS, normalizeWorkbook, toNaiveIST, clean, funnel, overview, campaignMetrics, recommend, diagnose, series, comparePeriods, SERIES_METRICS, budget, projection, scenario, query, runSql, VIEWS, weekday, dataQuality, targetsAsOf, DATA_DICTIONARY, DEFAULT_THRESHOLDS, addDays, daysBetween, weekStart, campaignName, resolveCampaigns, pct, r2 };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GCEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

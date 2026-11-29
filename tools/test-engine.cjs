@@ -29,4 +29,5 @@ let blocked = 0; ['DROP TABLE people', "SELECT * FROM CSV('x')", 'SELECT 1; DELE
 eq('SQL: writes, files and multiple statements blocked', blocked, 4);
 eq('query_data rate: show-up of registrants', E.query(db, { table: 'person_funnel', filters: [{ field: 'registered', op: '=', value: '1' }], measure: 'rate', measure_field: 'came' }).value, 0.6875);
 eq('SQL visits view: per day and day-2-only', [sq('SELECT date, COUNT(*) AS n FROM visits GROUP BY date ORDER BY date').map((r) => r.n), sq("SELECT COUNT(*) AS n FROM visits WHERE date = '2025-04-13' AND person_id NOT IN (SELECT person_id FROM visits WHERE date = '2025-04-12')")[0].n], [[1430, 1345], 620]);
+const cp = E.comparePeriods(db, { metric: 'new_registrations', a_from: '2025-03-01', a_to: '2025-03-14', b_from: '2025-03-15', b_to: '2025-03-31' }); eq('compare periods: registrations before/after 15 Mar', [cp.period_a.total, cp.period_b.total, cp.period_a.per_calendar_day, cp.period_b.per_calendar_day, cp.change_per_calendar_day_pct], [392, 831, 28, 48.88, 0.7457]);
 console.log(fail ? `${fail} FAILED` : 'ALL PASS'); process.exit(fail ? 1 : 0);

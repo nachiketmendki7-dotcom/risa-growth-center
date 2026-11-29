@@ -28,4 +28,5 @@ eq('SQL as of 31 Jan', E.runSql(db, { sql: 'SELECT COUNT(*) AS n FROM person_fun
 let blocked = 0; ['DROP TABLE people', "SELECT * FROM CSV('x')", 'SELECT 1; DELETE FROM tasks', 'SELECT * INTO XLSX("a") FROM people'].forEach((q) => { try { E.runSql(db, { sql: q }); } catch (e) { blocked++; } });
 eq('SQL: writes, files and multiple statements blocked', blocked, 4);
 eq('query_data rate: show-up of registrants', E.query(db, { table: 'person_funnel', filters: [{ field: 'registered', op: '=', value: '1' }], measure: 'rate', measure_field: 'came' }).value, 0.6875);
+eq('SQL visits view: per day and day-2-only', [sq('SELECT date, COUNT(*) AS n FROM visits GROUP BY date ORDER BY date').map((r) => r.n), sq("SELECT COUNT(*) AS n FROM visits WHERE date = '2025-04-13' AND person_id NOT IN (SELECT person_id FROM visits WHERE date = '2025-04-12')")[0].n], [[1430, 1345], 620]);
 console.log(fail ? `${fail} FAILED` : 'ALL PASS'); process.exit(fail ? 1 : 0);

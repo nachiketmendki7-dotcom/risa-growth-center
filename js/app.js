@@ -4,7 +4,7 @@
   const E = window.GCEngine, S = window.GCStore, P = window.GCPlan;
   const $ = (s, el = document) => el.querySelector(s); const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const inr = (n) => (n === null || n === undefined || !isFinite(n) ? '—' : '₹' + Math.round(n).toLocaleString('en-IN'));
+  const inr = (n) => (n === null || n === undefined || !isFinite(n) ? '—' : (n < 0 ? '−₹' : '₹') + Math.abs(Math.round(n)).toLocaleString('en-IN'));
   const num = (n) => (n === null || n === undefined || !isFinite(n) ? '—' : Math.round(n).toLocaleString('en-IN'));
   const pct = (x, d = 1) => (x === null || x === undefined || !isFinite(x) ? '—' : (x * 100).toFixed(d) + '%');
   const charts = [];

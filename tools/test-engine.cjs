@@ -1,0 +1,19 @@
+// Regression tests: engine numbers were cross-checked against an independent pandas implementation.
+// Run: node tools/test-engine.cjs
+const E = require('../js/engine.js'); const P = require('../js/plan.js'); const db = require('../data/seed.json');
+let fail = 0; const eq = (name, got, exp) => { const ok = JSON.stringify(got) === JSON.stringify(exp); if (!ok) fail++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}: ${JSON.stringify(got)}${ok ? '' : ' expected ' + JSON.stringify(exp)}`); };
+const snap = (d) => { const f = E.funnel(db, { asOf: d }); return [f.spend_inr, f.identified_external_people, f.registered_external_people, f.latest_registration_status.confirmed, f.latest_registration_status.cancelled, f.verified_external_visitors]; };
+eq('snapshot 2025-01-31', snap('2025-01-31'), [10950, 211, 96, 55, 5, 0]);
+eq('snapshot 2025-03-14', snap('2025-03-14'), [189575, 2329, 1506, 1255, 106, 0]);
+eq('snapshot 2025-04-12 (day 1)', snap('2025-04-12'), [276500, 3580, 2800, 2500, 183, 1430]);
+eq('final 2025-04-20', snap('2025-04-20'), [274000, 3625, 2800, 2500, 183, 2050]);
+eq('target version switches on 15 Mar', [E.targetsAsOf(db, '2025-03-14').target_version, E.targetsAsOf(db, '2025-03-15').target_version], ['Attendee launch plan', 'Attendee revised plan']);
+eq('duplicates ignored', E.dataQuality(db).duplicate_rows_removed_total, 26);
+const cm = E.campaignMetrics(db, {}); eq('Paid Social cost/visitor', cm.campaigns.find((r) => r.campaign_id === 'C02').cost_per_verified_visitor, 273.53);
+eq('walk-ins', E.funnel(db, {}).walk_in_visitors_no_registration, 125);
+eq('query distinct visitors on both days', E.query(db, { table: 'checkins', filters: [{ field: 'result', op: '=', value: 'admitted' }, { field: 'verification', op: '=', value: 'verified' }, { field: 'person_type', op: '=', value: 'external' }], group_by: ['date'], measure: 'count_distinct', measure_field: 'person_id', sort: 'key' }).groups.map((g) => g.value), [1430, 1345]);
+const s = P.summary(1000000, db); eq('plan floor/base/stretch', [s.floor_2025_playbook.verified_attendees, s.base_case_with_bets.verified_attendees, s.stretch_upside.verified_attendees], [5413, 8470, 11889]);
+// changed data must flow through
+const db2 = JSON.parse(JSON.stringify(db)); db2.daily.push({ activity_id: 'AD-TEST', activity_date: '2025-04-01', campaign_id: 'C05', marketing_spend_inr: 10000, impressions: 0, clicks: 0, reported_reach: 0, landing_page_sessions: 0, registration_starts: 0 }); db2.__rev = 99;
+eq('edit flows into spend', E.funnel(db2, { campaign: 'C05' }).spend_inr, 29000);
+console.log(fail ? `${fail} FAILED` : 'ALL PASS'); process.exit(fail ? 1 : 0);

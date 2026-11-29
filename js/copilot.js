@@ -121,7 +121,7 @@ Rules:
   function md(text) {
     const lines = esc(text).split('\n'); let html = ''; let inList = false; let tbl = [];
     const inline = (s) => s.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>');
-    const flushTbl = () => { if (!tbl.length) return; const rows = tbl.filter((r) => !/^\|?\s*:?-{2,}/.test(r.replace(/\|/g, '').trim() ? r : '---') || !/^[\s|:-]+$/.test(r)); html += '<table class="mdt">' + rows.map((r, i) => '<tr>' + r.replace(/^\||\|$/g, '').split('|').map((c) => (i === 0 ? `<th>${inline(c.trim())}</th>` : `<td>${inline(c.trim())}</td>`)).join('') + '</tr>').join('') + '</table>'; tbl = []; };
+    const flushTbl = () => { if (!tbl.length) return; html += '<table class="mdt">' + tbl.map((r, i) => '<tr>' + r.replace(/^\||\|$/g, '').split('|').map((c) => (i === 0 ? `<th>${inline(c.trim())}</th>` : `<td>${inline(c.trim())}</td>`)).join('') + '</tr>').join('') + '</table>'; tbl = []; };
     for (const l of lines) {
       if (/^\s*\|.*\|\s*$/.test(l)) { if (inList) { html += '</ul>'; inList = false; } if (!/^[\s|:-]+$/.test(l)) tbl.push(l.trim()); continue; } else flushTbl();
       const m = l.match(/^\s*(?:[-*•]|\d+\.)\s+(.*)$/);

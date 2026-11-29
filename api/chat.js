@@ -1,11 +1,12 @@
 // Vercel serverless function: thin proxy to the Gemini API so the API key never reaches the browser.
 // The browser runs the analytics tools locally against the live working data and sends only
 // the conversation + tool results here. The model never sees the raw dataset.
-const DEFAULT_MODELS = ['gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest'];
+// Flash-Lite first: on the free tier it answers tool-calling turns in seconds; full Flash can queue for 30 s+.
+const DEFAULT_MODELS = ['gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash'];
 const MODELS = (process.env.GEMINI_MODEL ? process.env.GEMINI_MODEL.split(',').map((s) => s.trim()).filter(Boolean) : []).concat(DEFAULT_MODELS)
   .filter((m, i, a) => a.indexOf(m) === i);
 const TOTAL_BUDGET_MS = 54000; // stay under the 60 s function limit
-const PER_MODEL_MS = 30000;
+const PER_MODEL_MS = 25000;
 
 module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');

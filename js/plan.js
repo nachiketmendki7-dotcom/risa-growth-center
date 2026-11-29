@@ -39,11 +39,11 @@
   }
 
   const BETS = [
-    { id: 'B1', name: 'Squad Captains + inter-college league', alloc: { college: 300000 }, base: { cpl_gain: { college: 0.20 } }, up: { cpl_gain: { college: 0.30 } } },
-    { id: 'B2', name: 'Bring-your-squad referral loop', alloc: { referral: 150000 }, base: { k: 0.35 }, up: { k: 0.50 } },
-    { id: 'B3', name: 'Show-up engine (reminders + commitment + waitlist release)', spend: 60000, base: { sr_all: 0.08 }, up: { sr_all: 0.08 } },
-    { id: 'B4', name: 'Paid social → retargeting only; micro-creators', alloc: { paid: 120000, creator: 20000 }, base: { lr_gain: { paid: 0.10 }, sr_gain: { paid: 0.20 } }, up: { lr_gain: { paid: 0.10 }, sr_gain: { paid: 0.20 } } },
-    { id: 'B5', name: 'After-office passes for young IT professionals', alloc: { afteroffice: 100000 }, base: {}, up: {} },
+    { id: 'B1', name: 'Squad captains in college clubs', alloc: { college: 300000 }, base: { cpl_gain: { college: 0.20 } }, up: { cpl_gain: { college: 0.30 } } },
+    { id: 'B2', name: 'Plus-one passes', alloc: { referral: 150000 }, base: { k: 0.35 }, up: { k: 0.50 } },
+    { id: 'B3', name: 'Turn-up engine', spend: 60000, base: { sr_all: 0.08 }, up: { sr_all: 0.08 } },
+    { id: 'B4', name: 'Paid social, retargeting only', alloc: { paid: 120000, creator: 20000 }, base: { lr_gain: { paid: 0.10 }, sr_gain: { paid: 0.20 } }, up: { lr_gain: { paid: 0.10 }, sr_gain: { paid: 0.20 } } },
+    { id: 'B5', name: 'After-office passes for IT parks', alloc: { afteroffice: 100000 }, base: {}, up: {} },
   ];
   const CORE = { ambassador: 120000, community: 60000, organic: 40000 }; const RESERVE = 30000;
 
@@ -82,7 +82,7 @@
       calibration_from_current_data: { channels: Object.fromEntries(Object.entries(cal.C).filter(([k]) => k !== 'afteroffice').map(([k, [s, l, r, a]]) => [LABEL[k], { spend: s, leads: l, registrations: r, verified_visitors: a, lead_to_reg: +(r / l).toFixed(3), show_up: +(a / r).toFixed(3) }])), referral_k: +cal.k.toFixed(3), walk_in_ratio: +cal.walk.toFixed(3) },
       floor_2025_playbook: fmt(floor), base_case_with_bets: fmt(base), stretch_upside: fmt(stretch), venue_unique_capacity: cap,
       bet_contribution_leave_one_out: loo,
-      assumptions: ['Cost per lead rises with scale: CPL × (budget ÷ 2025 spend)^E, E = 0.25 base / 0.15 stretch', 'Floor = same ₹ spent in the 2025 channel mix', 'Referral loop: referred registrations = k × other registrations (2025 k = ' + cal.k.toFixed(2) + '; base 0.35, stretch 0.50)', 'Squad Captains: −20% (base) / −30% (stretch) cost per lead in college channel via group sign-ups', 'Show-up engine: +8% relative show-up, capped at 90%', 'Retargeting-only paid: +10% lead→registration, +20% relative show-up', 'After-office segment priced like Community Groups with 75% lead→reg and 70% show-up', 'Walk-ins at the 2025 ratio of walk-ins to registered visitors', 'Venue: 9,000/day gate capacity × 2 days ÷ 1.35 days per visitor (2025) ≈ 13,300 unique'],
+      assumptions: ['Cost per lead rises with scale: CPL × (budget ÷ 2025 spend)^E, E = 0.25 base / 0.15 stretch', 'Floor = same ₹ spent in the 2025 channel mix', 'Plus-one passes: referred registrations = k × other registrations (2025 k = ' + cal.k.toFixed(2) + '; commit 0.35, stretch 0.50)', 'Squad captains: −20% (commit) / −30% (stretch) cost per lead in the college channel through group sign-ups', 'Turn-up engine: +8% relative show-up, capped at 90%', 'Retargeting-only paid: +10% lead→registration, +20% relative show-up', 'After-office segment priced like Community Groups with 75% lead→reg and 70% show-up', 'Walk-ins at the 2025 ratio of walk-ins to registered visitors', 'Venue: 9,000/day gate capacity × 2 days ÷ 1.35 days per visitor (2025) ≈ 13,300 unique'],
     };
   }
   const api = { summary, calibrate, BETS, LABEL };

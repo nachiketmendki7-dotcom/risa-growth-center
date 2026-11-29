@@ -41,7 +41,7 @@
       if (!r.ok) throw new Error('Could not load data/seed.json');
       const db = await r.json();
       db.tasks = sampleTasks();
-      db.log = [{ ts: nowIso(), actor: 'system', action: 'load', detail: 'Loaded original CampusFest 2025 attendee dataset (26 duplicate import rows are ignored by the metrics engine). 6 sample tasks added (labelled "sample").' }];
+      db.log = [{ ts: nowIso(), actor: 'system', action: 'load', detail: 'Loaded the original CampusFest 2025 attendee data. 26 duplicate import rows are counted once. Added 6 sample tasks, tagged "sample".' }];
       return db;
     },
     async save() {
@@ -166,12 +166,12 @@
   function sampleTasks() {
     const t = (id, title, owner_name, campaign_id, due_date, status, priority, description) => ({ task_id: id, title, owner_name, campaign_id, due_date, status, priority, description, source: 'sample', created_at: '2025-03-15T09:00:00Z', updated_at: '2025-03-15T09:00:00Z' });
     return [
-      t('TK-S01', 'Cap broad Paid Social prospecting; keep retargeting of engaged leads only', 'Arjun Verma', 'C02', '2025-03-25', 'doing', 'P1', 'Paid Social costs ~2× blended per verified visitor with 50% show-up (sample task).'),
-      t('TK-S02', 'Renegotiate Creator Partners to a per-registration fee', 'Nisha Rao', 'C03', '2025-03-28', 'blocked', 'P2', 'Blocked on creator agency response (sample task).'),
-      t('TK-S03', 'Onboard 10 more college clubs into the partnership programme', 'Meera Iyer', 'C04', '2025-03-31', 'todo', 'P1', 'Best show-up rate of all campaigns (sample task).'),
-      t('TK-S04', 'Unlock referral reward at 3 friends registered', 'Dev Malhotra', 'C05', '2025-03-20', 'done', 'P2', 'Sample task.'),
-      t('TK-S05', 'D-7 / D-1 / D-0 WhatsApp reminder flow for confirmed registrants', 'Dev Malhotra', null, '2025-04-05', 'done', 'P1', 'Show-up engine (sample task).'),
-      t('TK-S06', 'Decide on 88 waitlisted registrations before gates open', 'Meera Iyer', null, '2025-04-10', 'todo', 'P1', 'Release or confirm waitlist (sample task).'),
+      t('TK-S01', 'Cap broad Paid Social; retarget warm leads only', 'Arjun Verma', 'C02', '2025-03-25', 'doing', 'P1', 'Paid Social costs about twice the blended rate per person, and half its registrants never came. (Sample task.)'),
+      t('TK-S02', 'Move Creator Partners to a per-registration fee', 'Nisha Rao', 'C03', '2025-03-28', 'blocked', 'P2', 'Waiting on the agency. (Sample task.)'),
+      t('TK-S03', 'Sign 10 more college clubs into the partnership programme', 'Meera Iyer', 'C04', '2025-03-31', 'todo', 'P1', 'Clubs bring the best show-up of any channel. (Sample task.)'),
+      t('TK-S04', 'Unlock the plus-one reward at 3 registered friends', 'Dev Malhotra', 'C05', '2025-03-20', 'done', 'P2', '(Sample task.)'),
+      t('TK-S05', 'WhatsApp nudges at D-7, D-1 and D-0 for confirmed registrants', 'Dev Malhotra', null, '2025-04-05', 'done', 'P1', 'Turn-up engine. (Sample task.)'),
+      t('TK-S06', 'Decide on the 88 waitlisted registrations before gates open', 'Meera Iyer', null, '2025-04-10', 'todo', 'P1', 'Release or confirm. (Sample task.)'),
     ];
   }
   window.GCStore = Store;

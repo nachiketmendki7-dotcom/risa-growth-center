@@ -6,7 +6,7 @@
 | Deliverable | Where |
 |---|---|
 | 3-slide strategy (PDF) | Submitted separately as a PDF; the live deck was built in Claude Slides |
-| Working product (dashboard + campaign/task manager + AI copilot) | **Live app:** `LIVE_URL` · code: this repo |
+| Working product (dashboard + campaign/task manager + AI copilot) | **Live app: <https://risa-growth-center-five.vercel.app>** · code: <https://github.com/nachiketmendki7-dotcom/risa-growth-center> |
 | README (this file) | Research, assumptions, calculations, data sources, prioritisation, setup, tools, limitations |
 
 ---
@@ -133,7 +133,7 @@ Before the event, the cost metric is ₹ per confirmed registration and quality 
 
 ## 6. The product: Growth Center
 
-**Live:** `LIVE_URL` · **Stack:** a static single-page app (vanilla JS, Chart.js, SheetJS) plus one Vercel serverless function that proxies Gemini. No build step.
+**Live:** <https://risa-growth-center-five.vercel.app> · **Stack:** a static single-page app (vanilla JS, Chart.js, SheetJS) plus one Vercel serverless function that proxies Gemini. No build step.
 
 | Requirement | Where in the app |
 |---|---|
@@ -157,8 +157,8 @@ Before the event, the cost metric is ₹ per confirmed registration and quality 
 * **Evidence vs assumptions:** the system prompt requires that every number come from a tool call and that model estimates (projection, what-if, Pune plan) be labelled as such. Tool outputs carry their own assumption notes.
 * **Honest uncertainty:** `get_data_dictionary` lists what the data does *not* contain: demographics or college names, revenue or ticket price, satisfaction, reasons for no-shows, unique reach, creative-level data. The copilot is told to say so and offer the closest supported answer.
 * **Execution with confirmation:** the model can only *propose* tasks, task updates or campaign changes. A Confirm / Reject card appears; only on Confirm does the app write the change (logged as `copilot`). The model is then told what the user decided.
-* **Follow-ups:** the conversation history, including tool results and Gemini thought signatures, is kept, so follow-up questions work.
-* **Key safety:** the API key lives only in Vercel env vars, and the browser talks to `/api/chat`. The function tries `gemini-flash-latest` first, then falls back through other Flash models on 404, 429 or 5xx errors.
+* **Follow-ups:** the conversation history, including tool results and Gemini thought signatures, is kept, so follow-up questions work. If the data or settings change between turns, the next message carries an app note telling the model that earlier tool results are stale, so it re-runs tools.
+* **Key safety:** the API key lives only in Vercel env vars, and the browser talks to `/api/chat`. The function uses `gemini-3.1-flash-lite` first: in live testing on the free tier it answered tool-calling turns in a few seconds, while full Flash queued for 30 s+. It falls back through other Flash models on 404, 429, 5xx or a 25-second per-model timeout, and the browser retries once on a timeout.
 
 ### Demo workflow (≈3 minutes)
 
@@ -182,6 +182,16 @@ Before the event, the cost metric is ₹ per confirmed registration and quality 
 | Spend and target version as of 2025-03-14 vs 2025-03-15 | ₹1,89,575 both days; target switches from "launch plan" to "revised plan" on 15 Mar |
 | As of 2025-03-20: registrations, spend, pace | 1,778 registrations; ₹2,12,000 (70.7% of budget at 73.6% of time, pace 0.96) |
 | What-if: move ₹20k from Paid Social to Referrals (model) | Paid −56, Referrals +197 → **+140 visitors (estimate)** |
+
+### Live test log (29 Nov 2026, deployed app, Gemini free tier)
+
+| Test | Result |
+|---|---|
+| "What should we scale, change or stop? Then create tasks for the top two actions." | Called `get_recommendations` and `get_campaign_metrics`; named Paid Social (1.92× blended, 50% show-up) and Creator Partners (2.37×) as STOP; raised two confirm cards with owners (Arjun Verma, Nisha Rao), due dates and evidence. Confirming created the task on the board and in the log. |
+| Follow-up: "Why is Paid Social's show-up so much worse than College Partnerships?" | Called `diagnose_performance` plus two `get_funnel` calls; registered→visit 50.0% vs 85.6% (0.73× blended), and lead→reg 70.8% vs 90.0%. |
+| "Which colleges sent the most attendees?" | Said the data has no college field; offered verified visitors by campaign instead (correct counts). |
+| Changed data: +₹10,000 row for Student Referrals, then asked for its cost per visitor | Re-ran tools: ₹105.45 (was ₹69.09); total spend ₹2,84,000 vs ₹3,00,000 budget. |
+| As-of 2025-03-20: "Are we on track for the visitor goal?" | Projection 1,887 vs 2,200 (gap −313); flagged waitlisted and 'interested' registrations and the Creator Partners inefficiency. |
 
 ## 7. Setup
 

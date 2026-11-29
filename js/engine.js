@@ -396,9 +396,18 @@
   function comparePeriods(db, opt = {}) {
     const C = clean(db); const asOf = opt.asOf || C.defaultAsOf; const metric = opt.metric || 'new_registrations';
     if (!opt.a_from || !opt.a_to || !opt.b_from || !opt.b_to) throw new Error('Give both periods: period_a_from, period_a_to, period_b_from, period_b_to (YYYY-MM-DD)');
-    const one = (from, to) => { const sr = series(db, { metric, campaign: opt.campaign, from, to, granularity: 'day', asOf }); const days = sr.points.length; const nz = sr.points.filter((x) => x.value).length; return { from, to: sr.to, calendar_days: days, days_with_activity: nz, total: sr.total, per_calendar_day: r2(div(sr.total, days), 2), per_active_day: r2(div(sr.total, nz), 2) }; };
-    const a = one(opt.a_from, opt.a_to), b = one(opt.b_from, opt.b_to);
-    return { as_of: asOf, metric, campaign_filter: opt.campaign || 'all', period_a: a, period_b: b, change_in_total: b.total - a.total, change_per_calendar_day_pct: a.per_calendar_day ? r2((b.per_calendar_day - a.per_calendar_day) / a.per_calendar_day, 4) : null, note: 'Averages are over calendar days in each period; nothing after the as-of date is counted. verified_visitors counts distinct people per day.' };
+    // never average over days after the metric stopped (e.g. registrations end when the gates open)
+    const all = series(db, { metric, campaign: opt.campaign, from: C.historyStart, to: asOf, granularity: 'day', asOf });
+    const lastDay = all.points.reduce((m, x) => (x.value && x.period > m ? x.period : m), '');
+    const notes = [];
+    const one = (label, from, to) => {
+      let end = to && to < asOf ? to : asOf;
+      if (lastDay && end > lastDay && from <= lastDay) { notes.push(`${label} ends on ${lastDay}, the last day with any ${metric.replace(/_/g, ' ')}, not ${end}.`); end = lastDay; }
+      const sr = series(db, { metric, campaign: opt.campaign, from, to: end, granularity: 'day', asOf }); const days = sr.points.length; const nz = sr.points.filter((x) => x.value).length;
+      return { from, to: end, calendar_days: days, days_with_activity: nz, total: sr.total, per_calendar_day: r2(div(sr.total, days), 2), per_active_day: r2(div(sr.total, nz), 2) };
+    };
+    const a = one('Period A', opt.a_from, opt.a_to), b = one('Period B', opt.b_from, opt.b_to);
+    return { as_of: asOf, metric, campaign_filter: opt.campaign || 'all', period_a: a, period_b: b, change_in_total: b.total - a.total, change_per_calendar_day_pct: a.per_calendar_day ? r2((b.per_calendar_day - a.per_calendar_day) / a.per_calendar_day, 4) : null, adjustments: notes, note: 'Averages are over calendar days in each period; a period is cut at the last day the metric had any activity, and nothing after the as-of date is counted. verified_visitors counts distinct people per day.' };
   }
 
   function budget(db, opt = {}) {

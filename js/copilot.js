@@ -203,7 +203,7 @@ Rules:
           const txt = (content.parts || []).filter((p) => p.text && !p.thought).map((p) => p.text).join('\n').trim();
           box.querySelector('.thinking').remove();
           const div = document.createElement('div'); div.className = 'answer'; div.innerHTML = md(txt || '(no answer)'); box.appendChild(div);
-          const meta = document.createElement('div'); meta.className = 'meta'; meta.textContent = `${traces.querySelectorAll('details').length} calculations · as of ${S.asOf()} · ${j.model}`; box.appendChild(meta);
+          const meta = document.createElement('div'); meta.className = 'meta'; const nCalc = traces.querySelectorAll('details').length; meta.textContent = `${nCalc} calculation${nCalc === 1 ? '' : 's'} · as of ${S.asOf()} · ${j.model}`; box.appendChild(meta);
           break;
         }
         const responses = [];
